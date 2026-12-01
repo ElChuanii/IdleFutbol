@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Potrero Eterno</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+</head>
+
+<body>
+
+<!-- =========================================================
+     CABECERA
+========================================================== -->
+
+<header class="game-header">
+
+    <div class="header-inner">
+
+        <div class="club-block">
+
+            <span class="club-crest" id="club-crest"></span>
+
+            <span class="club-name" id="club-name" title="Personalizar club">-</span>
+
+            <span class="club-flag" id="club-flag"></span>
+
+            <span class="chip" id="division">-</span>
+
+        </div>
+
+        <div class="header-meta">
+
+            <span class="meta-item">
+                <span class="meta-label">Temporada</span>
+                <b id="season">-</b>
+            </span>
+
+            <span class="meta-item">
+                <span class="meta-label">Títulos</span>
+                <b id="titles" title="">0</b>
+            </span>
+
+            <span class="meta-item">
+                <span class="meta-label">Fuerza</span>
+                <b id="strength">-</b>
+            </span>
+
+            <span class="meta-item meta-gloria hidden" id="gloria-meta" title="Gloria: se gana con logros, con la Copa de los Confines y al refundar el club">
+                <span class="meta-label">Gloria</span>
+                <b id="gloria-count">0</b>
+            </span>
+
+            <span class="meta-item meta-wage" title="Lo que cobran por minuto todos tus futbolistas sumados (titulares y suplentes)">
+                <span class="meta-label">Plantel / min</span>
+                <b id="squad-per-min">-</b>
+            </span>
+
+        </div>
+
+        <div class="coins-block">
+
+            <span class="coins-amount" id="coins">-</span>
+
+            <button class="coins-rate hidden" id="coins-rate" aria-haspopup="true" aria-expanded="false"
+                    aria-controls="econ-pop" title="Ver de dónde sale la plata"></button>
+
+        </div>
+
+        <button class="btn-small header-menu" id="menu-btn"
+                title="Abrir el menú de inicio">☰ Menú</button>
+
+        <button class="btn-small header-share hidden" id="share-chip"
+                title="Partida compartida"></button>
+
+        <button class="btn-small header-user" id="user-btn"
+                title="Cuenta">Iniciar sesión</button>
+
+        <button class="btn-small header-restart" id="restart-btn"
+                title="Empezar una partida nueva (se pierde el progreso)">↻ Reiniciar</button>
+
+    </div>
+
+    <div class="econ-pop hidden" id="econ-pop" role="dialog" aria-label="Economía del club"></div>
+
+    <div class="event-strip hidden" id="event-strip">
+        <button class="event-chip" id="event-chip" title="Tenés una decisión pendiente"></button>
+    </div>
+
+</header>
+
+
+<!-- =========================================================
+     NAVEGACIÓN
+========================================================== -->
+
+<nav class="tabs" id="tabs">
+
+    <button class="tab active" data-tab="squad">Plantel</button>
+
+    <button class="tab" data-tab="match">Partido</button>
+
+    <button class="tab" data-tab="league">Liga<i class="dot-alert hidden" id="dot-league"></i></button>
+
+    <button class="tab" data-tab="academy">Cantera<i class="dot-alert hidden" id="dot-academy"></i></button>
+
+    <button class="tab" data-tab="market">Mercado<i class="dot-alert hidden" id="dot-market"></i></button>
+
+    <button class="tab" data-tab="facilities"><span class="tab-full">Instalaciones</span><span class="tab-short">Club</span></button>
+
+    <button class="tab" data-tab="goals">Metas<i class="dot-alert hidden" id="dot-goals"></i></button>
+
+</nav>
+
+
+<main class="game-container">
+
+
+    <!-- =====================================================
+         PLANTEL
+    ====================================================== -->
+
+    <section class="panel" id="tab-squad">
+
+        <div class="panel-bar">
+
+            <span class="hint">
+                Tus jugadores ganan experiencia solos
+                (<b id="idle-rate">0</b> XP/s) y cobran cada tanto: el anillo dorado marca el próximo cobro.
+            </span>
+
+            <div class="bar-controls">
+
+                <div class="switch">
+                    <button class="switch-btn active" data-view="pitch">Cancha</button>
+                    <button class="switch-btn" data-view="list">Lista</button>
+                </div>
+
+                <div class="switch">
+                    <button class="mult-btn active" data-mult="1">x1</button>
+                    <button class="mult-btn" data-mult="10">x10</button>
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="tactics" id="tactics"></div>
+
+        <p class="hint cap-hint hidden" id="cap-hint"></p>
+
+        <p class="hint cap-hint retire-hint hidden" id="retire-hint"></p>
+
+        <div class="squad-layout">
+
+            <div class="squad-main">
+
+                <div class="pitch-wrap" id="pitch-wrap">
+
+                    <div class="pitch" id="pitch">
+
+                        <div class="pitch-mark pitch-center-line"></div>
+                        <div class="pitch-mark pitch-center-circle"></div>
+                        <div class="pitch-mark pitch-box pitch-box-top"></div>
+                        <div class="pitch-mark pitch-box pitch-box-bottom"></div>
+                        <div class="pitch-mark pitch-small-box pitch-small-top"></div>
+                        <div class="pitch-mark pitch-small-box pitch-small-bottom"></div>
+
+                        <div class="pitch-tokens" id="pitch-tokens"></div>
+
+                    </div>
+
+                </div>
+
+                <div class="squad-list hidden" id="squad-list"></div>
+
+                <div class="bench">
+
+                    <h3 class="section-title">Suplentes <span id="bench-count">0/5</span></h3>
+
+                    <div class="bench-strip" id="bench-strip"></div>
+
+                </div>
+
+            </div>
+
+            <aside class="detail" id="detail">
+
+                <button class="detail-close" id="detail-close" aria-label="Cerrar">&times;</button>
+
+                <div id="detail-body"></div>
+
+            </aside>
+
+        </div>
+
+    </section>
+
+
+    <!-- =====================================================
+         PARTIDO
+    ====================================================== -->
+
+    <section class="panel hidden" id="tab-match">
+
+        <div class="match-layout">
+
+            <div class="match-main">
+
+                <div class="next-match" id="next-match"></div>
+
+                <button class="btn-play" id="match-btn">
+
+                    <span class="btn-play-fill" id="match-btn-fill"></span>
+
+                    <span class="btn-play-label" id="match-btn-label">Jugar fecha</span>
+
+                </button>
+
+                <button class="btn-play btn-cup hidden" id="cup-btn">
+
+                    <span class="btn-play-fill" id="cup-btn-fill"></span>
+
+                    <span class="btn-play-label" id="cup-btn-label">Jugar copa</span>
+
+                </button>
+
+                <p class="cup-note hidden" id="cup-note"></p>
+
+                <button class="btn-play btn-confines hidden" id="confines-btn">
+
+                    <span class="btn-play-fill" id="confines-btn-fill"></span>
+
+                    <span class="btn-play-label" id="confines-btn-label">Jugar Confines</span>
+
+                </button>
+
+                <p class="cup-note confines-note hidden" id="confines-note"></p>
+
+                <div class="effect-line hidden" id="effects-line"></div>
+
+                <button class="auto-chip hidden" id="auto-chip" data-action="auto-toggle" data-field="enabled"></button>
+
+                <p class="auto-note hidden" id="auto-note">Las fechas automáticas pagan el 60%.</p>
+
+                <div class="scoreboard" id="scoreboard">
+
+                    <div class="sb-team sb-home" id="sb-home">-</div>
+
+                    <div class="sb-center">
+
+                        <div class="sb-score" id="sb-score">0 : 0</div>
+
+                        <div class="sb-pen hidden" id="sb-pen"></div>
+
+                        <div class="sb-clock" id="sb-clock">--'</div>
+
+                        <button class="sb-skip hidden" id="skip-reveal">Saltar</button>
+
+                    </div>
+
+                    <div class="sb-team sb-away" id="sb-away">-</div>
+
+                </div>
+
+                <p class="empty hidden" id="no-match">Todavía no jugaste.</p>
+
+                <ul class="commentary" id="commentary"></ul>
+
+            </div>
+
+            <aside class="match-side">
+
+                <h3 class="section-title">Resultados de la fecha</h3>
+
+                <ul class="round-results" id="round-results"></ul>
+
+                <h3 class="section-title">Tabla</h3>
+
+                <div class="mini-table" id="mini-table"></div>
+
+            </aside>
+
+        </div>
+
+    </section>
+
+
+    <!-- =====================================================
+         LIGA
+    ====================================================== -->
+
+    <section class="panel hidden" id="tab-league">
+
+        <div class="season-end hidden" id="season-end"></div>
+
+        <div class="switch league-switch" id="league-switch">
+            <button class="lg-btn active" data-lview="table">Tabla</button>
+            <button class="lg-btn" data-lview="scorers">Goleadores</button>
+            <button class="lg-btn" data-lview="cup">Copa</button>
+            <button class="lg-btn" data-lview="trophies">Vitrina</button>
+            <button class="lg-btn" data-lview="hall">Salón</button>
+        </div>
+
+        <div id="lg-table">
+
+        <div class="league-progress">
+
+            <span class="hint" id="league-progress"></span>
+
+            <div class="progress"><div class="progress-fill" id="league-bar"></div></div>
+
+        </div>
+
+        <div class="league-layout">
+
+        <div class="table-wrap">
+
+            <table class="table">
+
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th class="left">Equipo</th>
+                        <th>PJ</th>
+                        <th class="hide-sm">G</th>
+                        <th class="hide-sm">E</th>
+                        <th class="hide-sm">P</th>
+                        <th class="hide-sm">GF</th>
+                        <th class="hide-sm">GC</th>
+                        <th>DG</th>
+                        <th>Pts</th>
+                        <th class="hide-sm">Fza</th>
+                        <th>Racha</th>
+                    </tr>
+                </thead>
+
+                <tbody id="standings"></tbody>
+
+            </table>
+
+        </div>
+
+        <aside class="league-side">
+
+            <h3 class="section-title">Última fecha</h3>
+
+            <ul class="round-results" id="league-results"></ul>
+
+        </aside>
+
+        </div>
+
+        <p class="legend">
+            <span class="dot up"></span> Ascenso
+            <span class="dot down"></span> Descenso
+            <span class="classic-mark"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 1C9 4 12 5.5 12 9.5C12 12.5 10 15 8 15C6 15 4 12.5 4 9.5C4 8 4.7 7 5.5 6.2C5.6 7.5 6.2 8.2 7 8.5C6.6 6 7 3 8 1Z"/></svg></span> Clásico
+        </p>
+
+        <div class="classic-card hidden" id="classic-card"></div>
+
+        </div>
+
+        <div class="hidden" id="lg-scorers"></div>
+
+        <div class="hidden" id="lg-cup"></div>
+
+        <div class="hidden" id="lg-trophies"></div>
+
+        <div class="hidden" id="lg-hall"></div>
+
+    </section>
+
+
+    <!-- =====================================================
+         CANTERA
+    ====================================================== -->
+
+    <section class="panel hidden" id="tab-academy">
+
+        <p class="hint">
+            Mandá ojeadores por el mundo: vuelven con 1 a 4 juveniles que crecen solos
+            en la cantera hasta el nivel <b id="academy-cap">-</b>.
+        </p>
+
+        <div class="academy-layout">
+
+            <div class="scout-desk">
+
+                <div class="region-map" id="region-map"></div>
+
+                <div class="region-chips" id="region-chips"></div>
+
+                <div class="region-card" id="region-card"></div>
+
+            </div>
+
+            <div class="scout-side">
+
+                <h3 class="section-title">Ojeadores <span id="scout-count">0/3</span></h3>
+
+                <div class="scout-slots" id="scout-slots"></div>
+
+            </div>
+
+        </div>
+
+        <h3 class="section-title">Juveniles <span id="academy-count">0/6</span></h3>
+
+        <div class="academy-grid" id="academy-youths"></div>
+
+    </section>
+
+
+    <!-- =====================================================
+         INSTALACIONES
+    ====================================================== -->
+
+    <section class="panel hidden" id="tab-facilities">
+
+        <p class="hint">Invertí tus monedas en el club: las mejoras trabajan solas, incluso con la página cerrada.</p>
+
+        <div class="identity-card" id="identity-card"></div>
+
+        <div class="facilities-grid" id="facilities-grid"></div>
+
+    </section>
+
+
+    <!-- =====================================================
+         MERCADO
+    ====================================================== -->
+
+    <section class="panel hidden" id="tab-market">
+
+        <div class="market-bar">
+
+            <div class="market-timer">
+
+                <span class="hint">Nuevos jugadores en <b id="market-timer">-</b></span>
+
+                <div class="progress"><div class="progress-fill" id="market-bar"></div></div>
+
+            </div>
+
+            <span class="freeze-count" id="freeze-count" title="Los congelados se quedan en la vidriera cuando se renueva"></span>
+
+        </div>
+
+        <h3 class="section-title hidden" id="bids-title">Ofertas por tus jugadores</h3>
+
+        <div class="bids hidden" id="bids"></div>
+
+        <div class="search-desk">
+
+            <div class="search-form">
+
+                <span class="hint">Mandá a buscar un jugador de la posición que te falta:</span>
+
+                <div class="switch" id="search-positions"></div>
+
+                <button class="btn-main" id="search-btn" data-action="search">Buscar</button>
+
+                <span class="note" id="search-note"></span>
+
+            </div>
+
+            <div class="search-slots" id="search-slots"></div>
+
+        </div>
+
+        <div class="market-grid" id="market-offers"></div>
+
+        <h3 class="section-title hidden" id="found-title">Encontrados por tus búsquedas</h3>
+
+        <div class="market-grid hidden" id="market-found"></div>
+
+        <h3 class="section-title">Tu banco <span id="market-bench-count">0/5</span></h3>
+
+        <div class="bench-strip" id="market-bench"></div>
+
+    </section>
+
+
+    <!-- =====================================================
+         METAS
+    ====================================================== -->
+
+    <section class="panel hidden" id="tab-goals">
+
+        <div class="switch league-switch" id="goals-switch">
+            <button class="lg-btn active" data-gview="objectives">Objetivos<i class="dot-alert hidden" id="dot-objectives"></i></button>
+            <button class="lg-btn" data-gview="achievements">Logros<i class="dot-alert hidden" id="dot-achievements"></i></button>
+            <button class="lg-btn" data-gview="glory">Gloria</button>
+        </div>
+
+        <div id="goals-objectives"></div>
+
+        <div class="hidden" id="goals-achievements"></div>
+
+        <div class="hidden" id="goals-glory"></div>
+
+    </section>
+
+
+    <!-- =====================================================
+         CRÓNICA
+    ====================================================== -->
+
+    <details class="log" id="log">
+
+        <summary>Crónica del club</summary>
+
+        <ul id="messages"></ul>
+
+    </details>
+
+    <footer class="game-footer">
+
+
+    </footer>
+
+</main>
+
+
+<!-- =========================================================
+     TOASTS
+========================================================== -->
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+
+<!-- =========================================================
+     MODAL OFFLINE
+========================================================== -->
+
+<div class="modal hidden" id="offline-modal">
+
+    <div class="modal-box">
+
+        <h2>¡Bienvenido de vuelta!</h2>
+
+        <p class="modal-lead">Estuviste afuera <b id="offline-time"></b>.</p>
+
+        <ul class="modal-list">
+
+            <li>Cada jugador ganó <b id="offline-xp"></b> XP</li>
+
+            <li>Niveles ganados en total: <b id="offline-levels"></b></li>
+
+            <li class="hidden" id="offline-coins-row">Entradas del estadio: <b id="offline-coins"></b></li>
+
+            <li class="hidden" id="offline-player-coins-row">Tus jugadores cobraron: <b id="offline-player-coins"></b></li>
+
+            <li class="modal-total hidden" id="offline-total-row">Total ganado: <b id="offline-total"></b></li>
+
+        </ul>
+
+        <div class="offline-auto hidden" id="offline-auto"></div>
+
+        <p class="modal-note hidden" id="offline-cap">El progreso offline tiene un tope de 8 horas.</p>
+
+        <button class="btn-main" id="offline-ok">Dale</button>
+
+    </div>
+
+</div>
+
+
+<!-- =========================================================
+     MODAL DE EVENTO
+========================================================== -->
+
+<div class="modal hidden" id="event-modal">
+
+    <div class="modal-box event-box">
+
+        <span class="event-kicker">Evento del club</span>
+
+        <h2 id="event-title"></h2>
+
+        <p class="modal-lead" id="event-text"></p>
+
+        <div class="event-choices" id="event-choices"></div>
+
+        <p class="modal-note" id="event-left"></p>
+
+        <button class="btn-ghost" id="event-later">Después</button>
+
+    </div>
+
+</div>
+
+
+<!-- =========================================================
+     MODAL DE REFUNDACIÓN
+========================================================== -->
+
+<div class="modal hidden" id="refound-modal">
+
+    <div class="modal-box refound-box" id="refound-box"></div>
+
+</div>
+
+
+<!-- =========================================================
+     MODAL IDENTIDAD DEL CLUB
+========================================================== -->
+
+<div class="modal hidden" id="club-modal">
+
+    <div class="modal-box club-box">
+
+        <h2>Personalizá tu club</h2>
+
+        <div class="ce-top">
+
+            <div class="ce-preview" id="ce-preview"></div>
+
+            <div class="ce-form" id="club-form"></div>
+
+        </div>
+
+        <div class="ce-crest" id="ce-crest"></div>
+
+        <p class="ce-error" id="club-error"></p>
+
+        <div class="ce-footer">
+
+            <button class="btn-ghost" id="club-cancel">Cancelar</button>
+
+            <button class="btn-main" id="club-save">Guardar</button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =========================================================
+     MENÚ DE INICIO Y CUENTAS
+========================================================== -->
+
+<div class="modal menu-modal hidden" id="menu-modal">
+
+    <div class="modal-box menu-box" id="menu-box"></div>
+
+</div>
+
+<div class="modal slots-modal hidden" id="slots-modal">
+
+    <div class="modal-box slots-box" id="slots-box"></div>
+
+</div>
+
+<div class="modal auth-modal hidden" id="auth-modal">
+
+    <div class="modal-box auth-box" id="auth-box"></div>
+
+</div>
+
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+
+</body>
+
+</html>
