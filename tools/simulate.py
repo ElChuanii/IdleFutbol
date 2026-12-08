@@ -10,13 +10,16 @@ Ejemplos:
     python tools/simulate.py --policy full --seed 1-60 --no-player-income
     python tools/simulate.py --policy full --seed 1-60 --no-v4
     python tools/simulate.py --policy full --seed 1-60 --no-cap
-    python tools/simulate.py --policy full --seed 1-60 --sessions 40 --offline-hours 2 --rounds 20
+    python tools/simulate.py --policy full --seed 1-60 --sessions 40 \\
+        --offline-hours 2 --rounds 20
     python tools/simulate.py --policy full --seed 1-60 --no-cup --no-freeze
     python tools/simulate.py --policy full --seed 1-60 --no-auto
     python tools/simulate.py --policy full --seed 1-60 --no-tactics
     python tools/simulate.py --policy full --seed 1-60 --no-bids
-    python tools/simulate.py --policy full --seed 1-60 --no-objectives --no-events --no-confines
-    python tools/simulate.py --policy full --seed 1-20 --sessions 36 --prestige 2
+    python tools/simulate.py --policy full --seed 1-60 \\
+        --no-objectives --no-events --no-confines
+    python tools/simulate.py --policy full --seed 1-20 --sessions 36 \\
+        --prestige 2
 
 Las esperas (mercado, búsquedas y ojeadores) cuentan partidos de tu club (a
 mano o del cuerpo técnico) y el tiempo offline solo las avanza si el cuerpo
@@ -33,12 +36,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import game as game_module
-from game import (
-    Game, FACILITIES, STAT_GROWTH, MAX_LEVEL, MATCH_COOLDOWN, stadium_income, facility_cost,
+import game as game_module  # noqa: E402
+from game import (  # noqa: E402
+    Game, FACILITIES, STAT_GROWTH, NATURAL_MAX_LEVEL, MATCH_COOLDOWN,
+    stadium_income,
     POSITIONS, REGION_ORDER, MARKET_SEARCH_SLOTS, SCOUT_SLOTS,
     market_search_cost, scout_cost, LOWEST_DIVISION, MARKET_FREEZE_SLOTS,
-    BENCH_SIZE
+    BENCH_SIZE, in_special_training
 )
 
 
@@ -97,12 +101,18 @@ def offer_ceiling(offer):
 # POLÍTICAS
 # ======================================================
 
+YOUTH_TRAIN = {"on": False}
+RIVAL_BIDS = {"on": False}
+YOUTH_TRAIN_SHARE = 0.10
+
+
 class Bot:
 
     def __init__(self, game, policy, buy_shop=True, v4=True, freeze=True,
                  auto=True, tactics=True, bids=True, objectives=True,
-                 events=True, prestige=0):
+                 events=True, prestige=0, captain=True):
         self.game = game
+        self.captain = captain
         self.objectives = objectives
         self.events = events
         self.prestige_left = prestige
@@ -199,7 +209,10 @@ class Bot:
 
                 cost = game.facility_price(key, level)
 
-                if cost > game.coins or cost >= UPGRADE_COIN_SHARE * game.coins:
+                if (
+                    cost > game.coins
+                    or cost >= UPGRADE_COIN_SHARE * game.coins
+                ):
                     break
 
                 game.upgrade_facility(key)
@@ -355,6 +368,27 @@ class Bot:
 
         return None
 
+    def pick_captain(self):
+        """Capitán: el mejor titular (v41). Se cambia si se fue o si hay
+        uno claramente mejor (más de 3 de OVR)."""
+
+        if not self.captain:
+            return
+
+        game = self.game
+        ready = [p for p in game.players if not in_special_training(p)]
+
+        if not ready:
+            return
+
+        best = max(ready, key=game.overall_of)
+        current = game.captain_player()
+
+        if current is None or (
+            game.overall_of(best) - game.overall_of(current) > 3
+        ):
+            game.set_captain(best["id"])
+
     def pick_style(self):
         """Ofensivo si es más fuerte que el próximo rival, si no defensivo."""
 
@@ -393,7 +427,9 @@ class Bot:
 
         wanted = [
             o for o in offers
-            if not o["frozen"] and self.desirable(o) and o["price"] > game.coins
+            if not o["frozen"]
+            and self.desirable(o)
+            and o["price"] > game.coins
         ]
 
         wanted.sort(key=offer_ceiling, reverse=True)
@@ -417,7 +453,9 @@ class Bot:
         game = self.game
 
         for search in list(game.searches):
-            if search["done"] and not any(o["frozen"] for o in search["offers"]):
+            if search["done"] and not any(
+                o["frozen"] for o in search["offers"]
+            ):
                 game.clear_search(search["id"])
 
         while len(game.searches) < MARKET_SEARCH_SLOTS:
@@ -480,6 +518,85 @@ class Bot:
 
             game.send_scout(region, None)
 
+    def train_best_youth(self):
+        """Con --youth-train: gasta como mucho el 10% de las monedas en
+        entrenar al mejor juvenil que todavía puede mejorar."""
+
+        game = self.game
+
+        if not YOUTH_TRAIN["on"]:
+            return
+
+        options = [y for y in game.academy if game.youth_can_improve(y)]
+
+        if not options:
+            return
+
+        best = max(options, key=lambda y: y["talent"])
+        cost = game.youth_train_cost(best)
+
+        times = int(YOUTH_TRAIN_SHARE * game.coins // cost)
+
+        if times >= 1:
+            game.train_youth(best["id"], times)
+
+    def spend_on_rivals(self):
+        """Con --rival-bids: ofrece la oferta "Justa" por el jugador de un
+        rival cuyo potencial supera en 8% al de su peor titular."""
+
+        game = self.game
+
+        if not RIVAL_BIDS["on"]:
+            return
+
+        if (
+            len(game.bench) >= BENCH_SIZE
+            or len(game.rival_state()["bought"])
+            >= game_module.RIVAL_BUYS_PER_SEASON
+        ):
+            return
+
+        best = None
+
+        for team in game.league["teams"]:
+
+            if team["is_player"] or team.get("classic"):
+                continue
+
+            for player in game.rival_squad(team):
+
+                if game.rival_player_status(team, player) != "available":
+                    continue
+
+                worst = self.worst_starter(player["position"])
+
+                potential = ceiling(player["talent"], player["level_cap"])
+
+                if potential < CEILING_GAIN * player_ceiling(worst):
+                    continue
+
+                price = round(player["price"] * 1.4)
+
+                if price > game.coins:
+                    continue
+
+                if best is None or potential > best[0]:
+                    best = (potential, team, player, worst)
+
+        if best is None:
+            return
+
+        _, team, player, worst = best
+
+        known = {p["id"] for p in game.bench}
+
+        if game.bid_rival_player(team["id"], player["id"], "fair"):
+
+            fresh = next(p for p in game.bench if p["id"] not in known)
+
+            game.swap_players(worst["id"], fresh["id"])
+            self.keep_bench()
+
     def count_arrivals(self):
 
         game = self.game
@@ -510,7 +627,6 @@ class Bot:
         self.meta["objetivos"] += game.coins - before
 
         before = game.coins
-        gloria = game.gloria
 
         for key in game_module.ACHIEVEMENT_KEYS:
             while game.claim_achievement(key):
@@ -572,6 +688,7 @@ class Bot:
             self.count_arrivals()
 
         self.pick_style()
+        self.pick_captain()
 
         if self.bids:
             self.accept_bids()
@@ -584,6 +701,8 @@ class Bot:
             if self.v4:
                 self.spend_on_searches()
                 self.spend_on_academy()
+                self.train_best_youth()
+                self.spend_on_rivals()
 
             if self.freeze:
                 self.freeze_offers()
@@ -610,13 +729,14 @@ def cup_trophies(game):
 
 def run(seed, policy, sessions, offline_hours, rounds, player_income=True,
         v4=True, cup=True, freeze=True, auto=True, tactics=True, bids=True,
-        objectives=True, events=True, confines=True, prestige=0):
+        objectives=True, events=True, confines=True, prestige=0,
+        captain=True):
 
     game = Game(rng=random.Random(seed), now=0.0)
     bot = Bot(
         game, policy, buy_shop=player_income, v4=v4, freeze=freeze, auto=auto,
         tactics=tactics, bids=bids, objectives=objectives, events=events,
-        prestige=prestige
+        prestige=prestige, captain=captain
     )
 
     # Plata de eventos que se cobra dentro de un partido (el patrocinio) y
@@ -873,11 +993,13 @@ def run(seed, policy, sessions, offline_hours, rounds, player_income=True,
         "eras": [
             {
                 "top": (
-                    (e["unlock"] - e["start"]) * (offline_hours + SESSION_EXTRA_HOURS)
+                    (e["unlock"] - e["start"])
+                    * (offline_hours + SESSION_EXTRA_HOURS)
                     if "unlock" in e else None
                 ),
                 "oro": (
-                    (e["reached"][4] - e["start"]) * (offline_hours + SESSION_EXTRA_HOURS)
+                    (e["reached"][4] - e["start"])
+                    * (offline_hours + SESSION_EXTRA_HOURS)
                     if 4 in e["reached"] else None
                 )
             }
@@ -892,7 +1014,10 @@ def run(seed, policy, sessions, offline_hours, rounds, player_income=True,
         "confines_titles": sum(
             1 for t in game.trophies if t["kind"] == "confines"
         ),
-        "shares": {k: 100 * v / (sum(origin.values()) or 1) for k, v in origin.items()},
+        "shares": {
+            k: 100 * v / (sum(origin.values()) or 1)
+            for k, v in origin.items()
+        },
         "hours_oro": hours_to(4),
         "hours_top": hours_to(1),
         "cup_matches": cup_matches,
@@ -1020,10 +1145,32 @@ def main():
         help="no hay Copa de los Confines (CONFINES_EVERY enorme)"
     )
     parser.add_argument(
+        "--no-captain", action="store_true",
+        help="el bot no elige capitán (v41)"
+    )
+    parser.add_argument(
+        "--chem-cap", type=float, default=None, metavar="X",
+        help="tope de la química (0 la apaga; por defecto el del juego)"
+    )
+    parser.add_argument(
         "--prestige", type=int, default=0, metavar="N",
         help="el bot refunda hasta N veces apenas puede"
     )
+    parser.add_argument(
+        "--youth-train", action="store_true",
+        help="el bot entrena juveniles (máx. 10%% de sus monedas por sesión)"
+    )
+    parser.add_argument(
+        "--rival-bids", action="store_true",
+        help="el bot ficha jugadores de rivales con la oferta Justa"
+    )
     args = parser.parse_args()
+
+    if args.chem_cap is not None:
+        game_module.CHEMISTRY_CAP = args.chem_cap
+
+    RIVAL_BIDS["on"] = args.rival_bids
+    YOUTH_TRAIN["on"] = args.youth_train
 
     if args.no_events:
         game_module.EVENT_CHANCE = 0.0
@@ -1032,7 +1179,9 @@ def main():
         game_module.CONFINES_EVERY = 10 ** 9
 
     if args.no_cap:
-        game_module.level_cap_for = lambda talent, start_level: MAX_LEVEL
+        game_module.level_cap_for = (
+            lambda talent, start_level: NATURAL_MAX_LEVEL
+        )
 
     if args.no_player_income:
         Game.collect_player_income = lambda self, counted: 0
@@ -1065,7 +1214,7 @@ def main():
             auto=not args.no_auto, tactics=not args.no_tactics,
             bids=not args.no_bids, objectives=not args.no_objectives,
             events=not args.no_events, confines=not args.no_confines,
-            prestige=args.prestige
+            prestige=args.prestige, captain=not args.no_captain
         )
         results.append(result)
 
@@ -1146,9 +1295,11 @@ def main():
         f"congelados: {average([r['freezes'] for r in results]):.1f}"
     )
     print(
-        f"ligas ganadas: {average([r['league_titles'] for r in results]):.1f}  "
+        f"ligas ganadas: "
+        f"{average([r['league_titles'] for r in results]):.1f}  "
         f"copas ganadas: {average([r['cup_titles'] for r in results]):.1f}  "
-        f"partidos de copa: {average([r['cup_matches'] for r in results]):.1f}  "
+        f"partidos de copa: "
+        f"{average([r['cup_matches'] for r in results]):.1f}  "
         f"%copa de la plata: {average([r['cup_share'] for r in results]):.1f}"
     )
     print(
@@ -1158,6 +1309,7 @@ def main():
         f"{average([r['auto_share'] for r in results]):.1f}"
     )
     late_seasons = sum(r["late_seasons"] for r in results)
+    late_retirements = sum(r["late_retirements"] for r in results)
     print(
         f"retiros: {average([r['retirements'] for r in results]):.1f}  "
         f"salón: {average([r['hall_size'] for r in results]):.1f}  "
@@ -1169,7 +1321,7 @@ def main():
     )
     print(
         f"guarda (sesiones {LATE_SESSION}+): retiros por temporada "
-        f"{sum(r['late_retirements'] for r in results) / max(1, late_seasons):.2f}  "
+        f"{late_retirements / max(1, late_seasons):.2f}  "
         f"olas de 3 o más retiros: {sum(r['waves'] for r in results)}  "
         f"descensos de la cima: "
         f"{sum(r['late_top_relegations'] for r in results)}  "
@@ -1217,7 +1369,10 @@ def main():
                     f"(llegaron a la cima {len(tops)}/{started})"
                 )
             else:
-                print(f"era {era + 1}: nadie llegó a la cima ({started} semillas)")
+                print(
+                    f"era {era + 1}: nadie llegó a la cima "
+                    f"({started} semillas)"
+                )
 
         print(
             f"Gloria ganada por refundar: "

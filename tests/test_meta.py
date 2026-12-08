@@ -9,15 +9,16 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import app as app_module
-import game as game_module
-from game import (
+import app as app_module  # noqa: E402
+import game as game_module  # noqa: E402
+from game import (  # noqa: E402
     Game, migrate_save, SAVE_VERSION, MATCH_COOLDOWN, OBJ_DAY_OFFSET,
     OBJ_REWARD, OBJ_BONUS, ACH_REWARD, ACHIEVEMENTS, CONFINES_NAME,
-    CONFINES_UNLOCK, CONFINES_WIN_PRIZE, CONFINES_BASE, CONFINES_STEP, CONFINES_LOSS_PRIZE, CONFINES_EVERY,
+    CONFINES_UNLOCK, CONFINES_WIN_PRIZE, CONFINES_BASE, CONFINES_STEP,
+    CONFINES_LOSS_PRIZE, CONFINES_EVERY,
     EVENT_MIN_GAP, EVENT_DEADLINE, EVENT_SPONSOR_PRIZE, START_COINS,
-    base_strength, division_scale, match_reward, xp_needed,
-    OFFLINE_CAP, LOWEST_DIVISION, STAT_KEYS, GLORY_XP_STEP, GLORY_PRIZE_STEP
+    base_strength, division_scale, match_reward,
+    OFFLINE_CAP, LOWEST_DIVISION, GLORY_XP_STEP, GLORY_PRIZE_STEP
 )
 
 
@@ -312,12 +313,18 @@ class ObjectiveTests(unittest.TestCase):
         unit_high = match_reward("win", 4)
 
         for item in low.objectives["items"]:
-            self.assertEqual(item["reward"], round(OBJ_REWARD[item["level"]] * unit_low))
+            self.assertEqual(
+                item["reward"], round(OBJ_REWARD[item["level"]] * unit_low)
+            )
 
         for item in high.objectives["items"]:
-            self.assertEqual(item["reward"], round(OBJ_REWARD[item["level"]] * unit_high))
+            self.assertEqual(
+                item["reward"], round(OBJ_REWARD[item["level"]] * unit_high)
+            )
 
-        self.assertEqual(high.objectives["bonus_reward"], round(OBJ_BONUS * unit_high))
+        self.assertEqual(
+            high.objectives["bonus_reward"], round(OBJ_BONUS * unit_high)
+        )
 
     def test_objectives_do_not_touch_the_game_rng(self):
 
@@ -329,7 +336,9 @@ class ObjectiveTests(unittest.TestCase):
 
         game.tick(START + 5 + 3 * DAY)
 
-        self.assertEqual(game.objectives["day"], game.objective_day(START + 3 * DAY))
+        self.assertEqual(
+            game.objectives["day"], game.objective_day(START + 3 * DAY)
+        )
         self.assertEqual(game.rng.getstate(), before)
 
 
@@ -362,7 +371,9 @@ class AchievementTests(unittest.TestCase):
         self.assertEqual(game.coins, coins + ACH_REWARD[0] * unit)
 
         self.assertTrue(game.claim_achievement("partidos"))
-        self.assertEqual(game.coins, coins + (ACH_REWARD[0] + ACH_REWARD[1]) * unit)
+        self.assertEqual(
+            game.coins, coins + (ACH_REWARD[0] + ACH_REWARD[1]) * unit
+        )
 
         self.assertFalse(game.claim_achievement("partidos"))
         self.assertEqual(game.achievements["partidos"], 2)
@@ -483,7 +494,9 @@ class EventTests(unittest.TestCase):
             game.after_match()
 
         self.assertIsNone(game.event)
-        self.assertEqual(game.coins, coins + 3 * match_reward("win", game.division))
+        self.assertEqual(
+            game.coins, coins + 3 * match_reward("win", game.division)
+        )
         self.assertEqual(game.stats["events_done"], 1)
 
     def test_donation_for_the_kids(self):
@@ -619,7 +632,9 @@ class EventTests(unittest.TestCase):
 
         view = game.event_view()
 
-        self.assertFalse(next(c for c in view["choices"] if c["key"] == "dato")["enabled"])
+        self.assertFalse(
+            next(c for c in view["choices"] if c["key"] == "dato")["enabled"]
+        )
         self.assertFalse(game.resolve_event("dato"))
 
         game.searches = []
@@ -657,7 +672,9 @@ def win_every_match(game):
 
     original = game.simulate_match
 
-    def simulate(home, away, with_events, competition="league", round_number=0):
+    def simulate(
+        home, away, with_events, competition="league", round_number=0
+    ):
 
         result = original(home, away, with_events, competition, round_number)
 
@@ -721,8 +738,12 @@ class ConfinesTests(unittest.TestCase):
 
             ratio = team["strength"] / base
 
-            self.assertGreaterEqual(ratio, (CONFINES_BASE + CONFINES_STEP * i) * 0.97 - 1e-9)
-            self.assertLessEqual(ratio, (CONFINES_BASE + CONFINES_STEP * i) * 1.03 + 1e-9)
+            self.assertGreaterEqual(
+                ratio, (CONFINES_BASE + CONFINES_STEP * i) * 0.97 - 1e-9
+            )
+            self.assertLessEqual(
+                ratio, (CONFINES_BASE + CONFINES_STEP * i) * 1.03 + 1e-9
+            )
             self.assertEqual(len(team["scorers"]), 3)
 
         # Mismo sorteo cada vez, sin tocar el rng del juego
@@ -778,7 +799,9 @@ class ConfinesTests(unittest.TestCase):
 
         self.assertGreaterEqual(game.coins - coins, prizes)
         self.assertEqual(game.last_match["competition"], "confines")
-        self.assertEqual(game.get_state(now)["trophies"]["confines"]["count"], 1)
+        self.assertEqual(
+            game.get_state(now)["trophies"]["confines"]["count"], 1
+        )
 
         # No usa la liga ni la copa de la temporada
         self.assertEqual(game.cup["status"], "alive")
@@ -789,16 +812,25 @@ class ConfinesTests(unittest.TestCase):
         game = confines_game()
         game.league["round"] = 13
 
-        def lose(home, away, with_events, competition="league", round_number=0):
+        def lose(
+            home, away, with_events, competition="league", round_number=0
+        ):
 
             mine = "home_goals" if home["is_player"] else "away_goals"
             theirs = "away_goals" if home["is_player"] else "home_goals"
 
-            return {mine: 0, theirs: 4, "events": [], "authors": {"home": [], "away": []}}
+            return {
+                mine: 0,
+                theirs: 4,
+                "events": [],
+                "authors": {"home": [], "away": []}
+            }
 
         original = game.simulate_match
 
-        def simulate(home, away, with_events, competition="league", round_number=0):
+        def simulate(
+            home, away, with_events, competition="league", round_number=0
+        ):
 
             if home["is_player"] or away["is_player"]:
                 return lose(home, away, with_events, competition, round_number)
@@ -947,7 +979,9 @@ class PrestigeTests(unittest.TestCase):
         game.facilities["staff"] = 2
         game.bench = [dict(game.players[0], id=99)]
         game.titles = 4
-        game.trophies.append({"kind": "league", "division": 1, "name": "x", "season": 2})
+        game.trophies.append(
+            {"kind": "league", "division": 1, "name": "x", "season": 2}
+        )
         game.hall_of_fame = [{
             "name": "Viejo", "position": "DEL", "rarity": "common", "score": 5
         }]
@@ -1022,7 +1056,9 @@ class PrestigeTests(unittest.TestCase):
 
         self.assertAlmostEqual(game.xp_rate(), rate * (1 + 2 * GLORY_XP_STEP))
         # Costo: base x (nivel + 1)
-        self.assertEqual(game.get_state(START)["prestige"]["upgrades"][0]["cost"], 6)
+        self.assertEqual(
+            game.get_state(START)["prestige"]["upgrades"][0]["cost"], 6
+        )
 
         base = game.match_rewards(100, 50, False)
 
@@ -1118,7 +1154,9 @@ class PrestigeTests(unittest.TestCase):
         self.assertEqual(kept[0]["xp"], 0.0)
         self.assertEqual(kept[0]["goals"], 33)
         self.assertEqual(kept[0]["trait"], "goleador")
-        self.assertEqual(kept[0]["age"], age)
+        self.assertNotEqual(kept[0]["age"], age)
+        self.assertEqual(kept[0]["age"], 14)
+        self.assertTrue(kept[0]["eternal"])
         self.assertEqual(kept[0]["position"], idol["position"])
         self.assertEqual(
             [p["position"] for p in game.players],
@@ -1170,7 +1208,9 @@ class MigrateV9Tests(unittest.TestCase):
         game.match_count = 40
         game.season = 6
         game.division = 5
-        game.trophies.append({"kind": "league", "division": 6, "name": "x", "season": 5})
+        game.trophies.append(
+            {"kind": "league", "division": 6, "name": "x", "season": 5}
+        )
 
         data = migrate_save(self.as_v8(game))
 
@@ -1216,7 +1256,13 @@ class MigrateV9Tests(unittest.TestCase):
         data["achievements"] = {"debut": 5, "inventado": 1}
         data["stats"] = {"matches": -3, "wins": "x"}
         data["event"] = {"key": "inventado"}
-        data["effects"] = [{"key": "tv", "player_id": None, "value": 2.0, "matches_left": 1}, {"key": "x"}]
+        data["effects"] = [
+            {
+                "key": "tv", "player_id": None, "value": 2.0,
+                "matches_left": 1
+            },
+            {"key": "x"}
+        ]
 
         game = Game.from_dict(data)
 
@@ -1254,7 +1300,10 @@ class MigrateV9Tests(unittest.TestCase):
 
         state = game.get_state(game.last_tick)
 
-        for key in ("objectives", "achievements", "confines", "prestige", "event", "effects"):
+        for key in (
+            "objectives", "achievements", "confines", "prestige", "event",
+            "effects"
+        ):
             self.assertIn(key, state)
 
 
@@ -1296,7 +1345,10 @@ class MetaAppTests(unittest.TestCase):
         self.assertEqual(len(state["objectives"]["items"]), 3)
         self.assertEqual(len(state["achievements"]), len(ACHIEVEMENTS))
 
-        for key in ("event", "effects", "confines", "prestige", "stats", "claimable_goals"):
+        for key in (
+            "event", "effects", "confines", "prestige", "stats",
+            "claimable_goals"
+        ):
             self.assertIn(key, state)
 
     def test_objectives_claim(self):
@@ -1306,15 +1358,23 @@ class MetaAppTests(unittest.TestCase):
         current = app_module.current_game()
         current.objectives["items"][0]["progress"] = 10 ** 6
 
-        self.assertEqual(self.post("/api/objectives/claim", {}).status_code, 400)
-        self.assertEqual(self.post("/api/objectives/claim", {"index": 9}).status_code, 400)
-        self.assertEqual(self.post("/api/objectives/claim", {"index": "0"}).status_code, 400)
+        self.assertEqual(
+            self.post("/api/objectives/claim", {}).status_code, 400
+        )
+        self.assertEqual(
+            self.post("/api/objectives/claim", {"index": 9}).status_code, 400
+        )
+        self.assertEqual(
+            self.post("/api/objectives/claim", {"index": "0"}).status_code, 400
+        )
         self.assertEqual(self.post("/api/objectives/claim").status_code, 400)
 
         response = self.post("/api/objectives/claim", {"index": 0})
 
         self.assertTrue(response.get_json()["success"])
-        self.assertTrue(response.get_json()["game"]["objectives"]["items"][0]["claimed"])
+        self.assertTrue(
+            response.get_json()["game"]["objectives"]["items"][0]["claimed"]
+        )
 
         again = self.post("/api/objectives/claim", {"index": 0})
 
@@ -1329,9 +1389,17 @@ class MetaAppTests(unittest.TestCase):
 
         self.client.get("/api/state")
 
-        self.assertEqual(self.post("/api/achievements/claim", {"key": "x"}).status_code, 400)
-        self.assertEqual(self.post("/api/achievements/claim", {}).status_code, 400)
-        self.assertFalse(self.post("/api/achievements/claim", {"key": "debut"}).get_json()["success"])
+        self.assertEqual(
+            self.post("/api/achievements/claim", {"key": "x"}).status_code, 400
+        )
+        self.assertEqual(
+            self.post("/api/achievements/claim", {}).status_code, 400
+        )
+        self.assertFalse(
+            self.post(
+                "/api/achievements/claim", {"key": "debut"}
+            ).get_json()["success"]
+        )
 
         app_module.current_game().stats["wins"] = 1
 
@@ -1344,7 +1412,9 @@ class MetaAppTests(unittest.TestCase):
         self.client.get("/api/state")
 
         self.assertEqual(self.post("/api/event", {}).status_code, 400)
-        self.assertFalse(self.post("/api/event", {"choice": "dale"}).get_json()["success"])
+        self.assertFalse(
+            self.post("/api/event", {"choice": "dale"}).get_json()["success"]
+        )
 
         pending(app_module.current_game(), "tv")
 
@@ -1356,7 +1426,9 @@ class MetaAppTests(unittest.TestCase):
 
         self.assertTrue(response.get_json()["success"])
         self.assertIsNone(response.get_json()["game"]["event"])
-        self.assertEqual(response.get_json()["game"]["effects"][0]["key"], "tv")
+        self.assertEqual(
+            response.get_json()["game"]["effects"][0]["key"], "tv"
+        )
 
     def test_confines(self):
 
@@ -1378,16 +1450,23 @@ class MetaAppTests(unittest.TestCase):
         response = self.post("/api/confines", {})
 
         self.assertTrue(response.get_json()["success"])
-        self.assertEqual(response.get_json()["game"]["last_match"]["competition"], "confines")
+        self.assertEqual(
+            response.get_json()["game"]["last_match"]["competition"],
+            "confines"
+        )
 
     def test_refound_and_upgrade(self):
 
         self.client.get("/api/state")
 
         self.assertEqual(self.post("/api/refound", {}).status_code, 400)
-        self.assertEqual(self.post("/api/refound", {"confirm": 3}).status_code, 400)
         self.assertEqual(
-            self.post("/api/refound", {"confirm": "REFUNDAR", "keep_id": "x"}).status_code, 400
+            self.post("/api/refound", {"confirm": 3}).status_code, 400
+        )
+        self.assertEqual(
+            self.post(
+                "/api/refound", {"confirm": "REFUNDAR", "keep_id": "x"}
+            ).status_code, 400
         )
 
         locked = self.post("/api/refound", {"confirm": "REFUNDAR"})
@@ -1411,7 +1490,9 @@ class MetaAppTests(unittest.TestCase):
             os.path.join(self.tmp.name, "partida.pre-refundacion.json")
         ))
 
-        self.assertEqual(self.post("/api/glory/upgrade", {"key": "x"}).status_code, 400)
+        self.assertEqual(
+            self.post("/api/glory/upgrade", {"key": "x"}).status_code, 400
+        )
         self.assertEqual(self.post("/api/glory/upgrade", {}).status_code, 400)
 
         bought = self.post("/api/glory/upgrade", {"key": "herencia"})
@@ -1419,7 +1500,11 @@ class MetaAppTests(unittest.TestCase):
         self.assertTrue(bought.get_json()["success"])
         self.assertEqual(bought.get_json()["game"]["prestige"]["gloria"], 9)
 
-        self.assertTrue(self.post("/api/glory/upgrade", {"key": "cuerpo"}).get_json()["success"])
+        self.assertTrue(
+            self.post(
+                "/api/glory/upgrade", {"key": "cuerpo"}
+            ).get_json()["success"]
+        )
 
         poor = self.post("/api/glory/upgrade", {"key": "idolo"})
 

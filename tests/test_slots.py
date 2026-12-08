@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import app as app_module
+import app as app_module  # noqa: E402
 
 
 # ======================================================
@@ -46,7 +46,9 @@ class SlotTests(unittest.TestCase):
         data = self.client.get("/api/slots").get_json()
 
         self.assertEqual(data["active"], 1)
-        self.assertEqual([s["empty"] for s in data["slots"]], [False, True, True])
+        self.assertEqual(
+            [s["empty"] for s in data["slots"]], [False, True, True]
+        )
         self.assertFalse(os.path.exists(self.slot2()))
 
     def test_listing_does_not_create_files(self):
@@ -97,7 +99,9 @@ class SlotTests(unittest.TestCase):
         self.client.get("/api/state")
         self.post("/api/slots/new", slot=2, club_name="Club Dos")
 
-        self.assertTrue(self.post("/api/slots/select", slot=1).get_json()["success"])
+        self.assertTrue(
+            self.post("/api/slots/select", slot=1).get_json()["success"]
+        )
         self.assertNotEqual(
             self.client.get("/api/state").get_json()["club_name"], "Club Dos"
         )
@@ -121,7 +125,9 @@ class SlotTests(unittest.TestCase):
         ok = self.post("/api/slots/copy", **{"from": 1, "to": 3})
 
         self.assertTrue(ok.get_json()["success"])
-        self.assertTrue(os.path.exists(os.path.join(self.dir, "partida.slot3.json")))
+        self.assertTrue(
+            os.path.exists(os.path.join(self.dir, "partida.slot3.json"))
+        )
         self.assertEqual(self.client.get("/api/state").get_json()["slot"], 1)
 
     def test_delete(self):
@@ -136,13 +142,19 @@ class SlotTests(unittest.TestCase):
 
         self.post("/api/slots/select", slot=1)
 
-        self.assertTrue(self.post("/api/slots/delete", slot=2).get_json()["success"])
+        self.assertTrue(
+            self.post("/api/slots/delete", slot=2).get_json()["success"]
+        )
         self.assertFalse(os.path.exists(self.slot2()))
 
     def test_bad_bodies(self):
 
-        self.assertEqual(self.post("/api/slots/select", slot=9).status_code, 400)
-        self.assertEqual(self.post("/api/slots/new", slot=True).status_code, 400)
+        self.assertEqual(
+            self.post("/api/slots/select", slot=9).status_code, 400
+        )
+        self.assertEqual(
+            self.post("/api/slots/new", slot=True).status_code, 400
+        )
         self.assertEqual(
             self.post("/api/slots/new", slot=2, club_name="").status_code, 400
         )
@@ -150,7 +162,9 @@ class SlotTests(unittest.TestCase):
     def test_accounts_have_their_own_slots_and_login_resets(self):
 
         self.client.post(
-            "/api/auth/register", json={"username": "Ana", "password": "clave1"}
+            "/api/auth/register", json={
+                "username": "Ana", "password": "clave1"
+            }
         )
         self.post("/api/slots/new", slot=2, club_name="Ana Dos")
 

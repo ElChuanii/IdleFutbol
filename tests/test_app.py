@@ -9,11 +9,13 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import app as app_module
-from game import Game, SAVE_VERSION, MARKET_SEARCH_MATCHES, scout_matches
-from v5shape import as_v5
+import app as app_module  # noqa: E402
+from game import (  # noqa: E402
+    Game, SAVE_VERSION, MARKET_SEARCH_MATCHES, scout_matches
+)
+from v5shape import as_v5  # noqa: E402
 
-import game as game_module
+import game as game_module  # noqa: E402
 
 REAL_ROLLS = (
     game_module.roll_trait, game_module.roll_age, game_module.roll_retire_age
@@ -31,6 +33,7 @@ def tearDownModule():
         game_module.roll_trait, game_module.roll_age,
         game_module.roll_retire_age
     ) = REAL_ROLLS
+
 
 V2_KEYS = (
     "facilities", "coin_buffer", "bench", "next_player_id", "market",
@@ -78,7 +81,8 @@ class AppTests(unittest.TestCase):
         self.client = app_module.app.test_client()
 
     def skip_matches(self, matches):
-        """Pasan partidos de tu club sin jugarlos (cuentan para las esperas)."""
+        """Pasan partidos de tu club sin jugarlos (cuentan para las
+        esperas)."""
 
         current = app_module.current_game()
 
@@ -204,7 +208,9 @@ class AppTests(unittest.TestCase):
 
     def test_restart(self):
 
-        ok = self.client.post("/api/restart", json={"club_name": " Los Pibes "})
+        ok = self.client.post(
+            "/api/restart", json={"club_name": " Los Pibes "}
+        )
 
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.get_json()["game"]["club_name"], "Los Pibes")
@@ -224,10 +230,9 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.get_json()["success"])
 
-
-# ======================================================
-# INSTALACIONES, MERCADO Y MIGRACIÓN
-# ======================================================
+    # ======================================================
+    # INSTALACIONES, MERCADO Y MIGRACIÓN
+    # ======================================================
 
     def get_state(self):
         return self.client.get("/api/state").get_json()
@@ -336,7 +341,9 @@ class AppTests(unittest.TestCase):
         ).get_json()
 
         self.assertTrue(data["success"])
-        self.assertEqual(data["game"]["market"]["searches"][0]["status"], "searching")
+        self.assertEqual(
+            data["game"]["market"]["searches"][0]["status"], "searching"
+        )
 
         self.skip_matches(MARKET_SEARCH_MATCHES)
 
@@ -344,7 +351,9 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(searches[0]["status"], "done")
         self.assertEqual(len(searches[0]["offers"]), 2)
-        self.assertTrue(all(o["position"] == "DEF" for o in searches[0]["offers"]))
+        self.assertTrue(
+            all(o["position"] == "DEF" for o in searches[0]["offers"])
+        )
 
         self.assertEqual(
             self.client.post("/api/market/refresh").status_code, 404
@@ -795,7 +804,9 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(data["game"]["cup"]["stage"], expected)
         self.assertEqual(data["game"]["last_match"]["competition"], "cup")
-        self.assertEqual(data["game"]["last_match"]["stage_name"], "Cuartos de final")
+        self.assertEqual(
+            data["game"]["last_match"]["stage_name"], "Cuartos de final"
+        )
 
         again = self.client.post("/api/cup").get_json()
 
@@ -894,7 +905,6 @@ class AppTests(unittest.TestCase):
         self.assertEqual(saved["version"], SAVE_VERSION)
         self.assertEqual(saved["division"], 6)
         self.assertEqual(len(saved["trophies"]), 1)
-
 
     def test_club_customize(self):
 
@@ -1000,7 +1010,9 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertFalse(data["success"])
-        self.assertEqual(data["message"], "Primero construí el Cuerpo técnico.")
+        self.assertEqual(
+            data["message"], "Primero construí el Cuerpo técnico."
+        )
 
     def test_auto_endpoint_invalid(self):
 
@@ -1070,7 +1082,6 @@ class AppTests(unittest.TestCase):
         self.assertEqual(state["classic"]["played"], 0)
         self.assertFalse(state["auto"]["available"])
 
-
     # ======================================================
     # FASE B: TÁCTICAS Y OFERTAS
     # ======================================================
@@ -1113,7 +1124,9 @@ class AppTests(unittest.TestCase):
         ok = self.client.post("/api/tactics", json={"formation": "4-4-2"})
 
         self.assertTrue(ok.get_json()["success"])
-        self.assertEqual(ok.get_json()["game"]["tactics"]["formation"], "4-4-2")
+        self.assertEqual(
+            ok.get_json()["game"]["tactics"]["formation"], "4-4-2"
+        )
 
     def test_tactics_invalid(self):
 

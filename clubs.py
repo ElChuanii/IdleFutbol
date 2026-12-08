@@ -11,6 +11,10 @@
 # CONTINENTES
 # ======================================================
 
+import zlib
+
+from crests import PLAIN_NAME_COUNTRY
+
 CONTINENT_NAMES = {
     "sudamerica": "Sudamérica",
     "europa": "Europa",
@@ -23,13 +27,13 @@ COUNTRY_CONTINENT = {}
 
 for _continent, _codes in (
     ("sudamerica", "AR UY CL PY BO PE CO VE EC BR"),
-    ("norteamerica", "MX CR US CA"),
+    ("norteamerica", "MX CR US CA HN GT PA JM DO"),
     ("europa", (
         "ES IT FR DE NL PT BE IE ENG SCO WAL RU TR GR HR RS PL UA CH AT "
         "CZ DK SE NO FI"
     )),
-    ("africa", "NG MA EG DZ TN SN GH CM CI ZA"),
-    ("asia", "JP CN KR SA QA IR IN AU")
+    ("africa", "NG MA EG DZ TN SN GH CM CI ZA KE TZ RW CD ML GN"),
+    ("asia", "JP CN KR SA QA IR IN AU AE NZ")
 ):
     for _code in _codes.split():
         COUNTRY_CONTINENT[_code] = _continent
@@ -96,7 +100,8 @@ NATIONAL_LEAGUES = {
         6: {
             "name": "Primera Nacional",
             "clubs": [
-                "Quilmes", "Atlanta", "Chacarita Juniors", "Ferro Carril Oeste",
+                "Quilmes", "Atlanta", "Chacarita Juniors",
+                "Ferro Carril Oeste",
                 "Nueva Chicago", "All Boys", "Almirante Brown",
                 "Brown de Adrogué", "Temperley", "Gimnasia de Jujuy",
                 "Güemes", "San Martín de Tucumán", "San Martín de San Juan",
@@ -123,7 +128,8 @@ NATIONAL_LEAGUES = {
             "clubs": [
                 "Argentino de Merlo", "Berazategui", "Cambaceres",
                 "Centro Español", "Claypole", "Deportivo Español", "Dock Sud",
-                "El Porvenir", "Liniers", "Luján", "Muñiz", "Sportivo Barracas",
+                "El Porvenir", "Liniers", "Luján", "Muñiz",
+                "Sportivo Barracas",
                 "Victoriano Arenas", "Yupanqui", "Real Pilar", "Atlas",
                 "San Martín de Burzaco", "Central Ballester",
                 "Deportivo Paraguayo"
@@ -165,7 +171,8 @@ NATIONAL_LEAGUES = {
         6: {
             "name": "Segunda División",
             "clubs": [
-                "Deportivo La Coruña", "Sporting de Gijón", "Racing de Santander",
+                "Deportivo La Coruña", "Sporting de Gijón",
+                "Racing de Santander",
                 "Real Zaragoza", "Real Valladolid", "Las Palmas", "Málaga",
                 "Granada", "Almería", "Cádiz", "Eibar", "Burgos", "Albacete",
                 "Cartagena", "Huesca", "Mirandés", "Tenerife", "Castellón",
@@ -210,8 +217,10 @@ NATIONAL_LEAGUES = {
             "clubs": [
                 "Leicester City", "Southampton", "Norwich City",
                 "Sheffield United", "Sheffield Wednesday", "Middlesbrough",
-                "Stoke City", "Swansea City", "West Bromwich Albion", "Watford",
-                "Coventry City", "Blackburn Rovers", "Bristol City", "Millwall",
+                "Stoke City", "Swansea City", "West Bromwich Albion",
+                "Watford",
+                "Coventry City", "Blackburn Rovers", "Bristol City",
+                "Millwall",
                 "Preston North End", "Derby County", "Hull City",
                 "Queens Park Rangers", "Portsmouth", "Birmingham City",
                 "Ipswich Town", "Oxford United", "Plymouth Argyle",
@@ -254,7 +263,8 @@ NATIONAL_LEAGUES = {
         6: {
             "name": "Ligue 2",
             "clubs": [
-                "Saint-Étienne", "Burdeos", "Montpellier", "Guingamp", "Amiens",
+                "Saint-Étienne", "Burdeos", "Montpellier", "Guingamp",
+                "Amiens",
                 "Caen", "Grenoble", "Rodez", "Pau", "Laval", "Troyes",
                 "Red Star", "Clermont", "Dunkerque", "Annecy", "Bastia"
             ]
@@ -274,8 +284,10 @@ NATIONAL_LEAGUES = {
             "name": "Liga de Expansión",
             "clubs": [
                 "Atlante", "Tapatío", "Celaya", "Leones Negros", "Tepatitlán",
-                "Cancún", "Dorados", "Venados", "Tampico Madero", "Correcaminos",
-                "Mineros de Zacatecas", "Atlético La Paz", "Alebrijes de Oaxaca"
+                "Cancún", "Dorados", "Venados", "Tampico Madero",
+                "Correcaminos",
+                "Mineros de Zacatecas", "Atlético La Paz",
+                "Alebrijes de Oaxaca"
             ]
         }
     },
@@ -286,17 +298,20 @@ NATIONAL_LEAGUES = {
                 "Colo-Colo", "Universidad de Chile", "Universidad Católica",
                 "Cobreloa", "Huachipato", "Unión Española", "Palestino",
                 "Audax Italiano", "Everton", "Ñublense", "Coquimbo Unido",
-                "O'Higgins", "Cobresal", "Deportes Iquique", "Deportes La Serena",
+                "O'Higgins", "Cobresal", "Deportes Iquique",
+                "Deportes La Serena",
                 "Unión La Calera"
             ]
         },
         6: {
             "name": "Primera B",
             "clubs": [
-                "Santiago Wanderers", "Deportes Temuco", "Deportes Antofagasta",
+                "Santiago Wanderers", "Deportes Temuco",
+                "Deportes Antofagasta",
                 "Rangers", "Magallanes", "San Luis", "Santiago Morning",
                 "Deportes Copiapó", "Deportes Recoleta", "Deportes Concepción",
-                "San Marcos de Arica", "Unión San Felipe", "Deportes Puerto Montt",
+                "San Marcos de Arica", "Unión San Felipe",
+                "Deportes Puerto Montt",
                 "Barnechea"
             ]
         }
@@ -314,9 +329,11 @@ NATIONAL_LEAGUES = {
         6: {
             "name": "División Intermedia",
             "clubs": [
-                "Rubio Ñu", "River Plate", "Independiente", "Atlético Colegiales",
+                "Rubio Ñu", "River Plate", "Independiente",
+                "Atlético Colegiales",
                 "Martín Ledesma", "Fernando de la Mora", "Presidente Hayes",
-                "Deportivo Santaní", "Deportivo Capiatá", "Sportivo San Lorenzo",
+                "Deportivo Santaní", "Deportivo Capiatá",
+                "Sportivo San Lorenzo",
                 "Guaireña", "3 de Febrero"
             ]
         }
@@ -347,7 +364,8 @@ NATIONAL_LEAGUES = {
         5: {
             "name": "Primeira Liga",
             "clubs": [
-                "Benfica", "Porto", "Sporting", "Braga", "Vitória de Guimarães",
+                "Benfica", "Porto", "Sporting", "Braga",
+                "Vitória de Guimarães",
                 "Famalicão", "Estoril", "Gil Vicente", "Rio Ave", "Moreirense",
                 "Arouca", "Casa Pia", "Santa Clara", "Nacional",
                 "Estrela da Amadora", "Alverca", "Tondela", "AVS"
@@ -377,7 +395,8 @@ NATIONAL_LEAGUES = {
         6: {
             "name": "Eerste Divisie",
             "clubs": [
-                "Roda JC", "De Graafschap", "ADO La Haya", "Cambuur", "Vitesse",
+                "Roda JC", "De Graafschap", "ADO La Haya", "Cambuur",
+                "Vitesse",
                 "Almere City", "Dordrecht", "Emmen", "Den Bosch",
                 "MVV Maastricht", "RKC Waalwijk", "Telstar", "Helmond Sport",
                 "VVV-Venlo", "TOP Oss", "Eindhoven"
@@ -391,10 +410,12 @@ NATIONAL_LEAGUES = {
                 "LA Galaxy", "LAFC", "Inter Miami", "Seattle Sounders",
                 "Portland Timbers", "New York Red Bulls", "New York City FC",
                 "Atlanta United", "Orlando City", "Columbus Crew",
-                "Philadelphia Union", "DC United", "FC Dallas", "Houston Dynamo",
+                "Philadelphia Union", "DC United", "FC Dallas",
+                "Houston Dynamo",
                 "Sporting Kansas City", "Real Salt Lake", "Minnesota United",
                 "Nashville SC", "Austin FC", "Colorado Rapids",
-                "San Jose Earthquakes", "Chicago Fire", "New England Revolution",
+                "San Jose Earthquakes", "Chicago Fire",
+                "New England Revolution",
                 "Charlotte FC", "FC Cincinnati"
             ]
         },
@@ -402,7 +423,8 @@ NATIONAL_LEAGUES = {
             "name": "USL Championship",
             "clubs": [
                 "Louisville City", "Tampa Bay Rowdies", "Phoenix Rising",
-                "Sacramento Republic", "Pittsburgh Riverhounds", "Detroit City",
+                "Sacramento Republic", "Pittsburgh Riverhounds",
+                "Detroit City",
                 "Indy Eleven", "San Antonio FC", "Charleston Battery",
                 "Birmingham Legion", "Memphis 901", "Rhode Island FC",
                 "Hartford Athletic", "El Paso Locomotive", "Oakland Roots",
@@ -432,12 +454,15 @@ CONTINENTAL_CLUBS = {
         4: [
             "Rosario Central", "Lanús", "Talleres", "Belgrano",
             "Argentinos Juniors", "Huracán", "Defensor Sporting", "Danubio",
-            "Libertad", "Guaraní", "Universidad Católica", "Cobreloa", "Junior",
+            "Libertad", "Guaraní", "Universidad Católica", "Cobreloa",
+            "Junior",
             "América de Cali", "Deportivo Cali", "Independiente Santa Fe",
             "Emelec", "Independiente del Valle", "Deportivo Quito", "Bolívar",
-            "The Strongest", "Alianza Lima", "Sporting Cristal", "Universitario",
+            "The Strongest", "Alianza Lima", "Sporting Cristal",
+            "Universitario",
             "Melgar", "Caracas", "Deportivo Táchira", "Vasco da Gama", "Bahia",
-            "Fortaleza", "Athletico Paranaense", "Wanderers", "Oriente Petrolero",
+            "Fortaleza", "Athletico Paranaense", "Wanderers",
+            "Oriente Petrolero",
             "Deportes Tolima", "Once Caldas", "Unión Española", "Palestino",
             "Sol de América"
         ]
@@ -445,12 +470,15 @@ CONTINENTAL_CLUBS = {
     "europa": {
         3: [
             "Benfica", "Porto", "Sporting", "Ajax", "PSV", "Feyenoord",
-            "Sevilla", "Valencia", "Villarreal", "Real Sociedad", "Athletic Club",
+            "Sevilla", "Valencia", "Villarreal", "Real Sociedad",
+            "Athletic Club",
             "Roma", "Lazio", "Atalanta", "Fiorentina", "Newcastle United",
             "Aston Villa", "West Ham", "RB Leipzig", "Eintracht Frankfurt",
             "Marsella", "Lyon", "Mónaco", "Lille", "Celtic", "Rangers",
-            "Galatasaray", "Fenerbahçe", "Besiktas", "Olympiacos", "Anderlecht",
-            "Club Brugge", "Shakhtar Donetsk", "Dinamo Zagreb", "Estrella Roja",
+            "Galatasaray", "Fenerbahçe", "Besiktas", "Olympiacos",
+            "Anderlecht",
+            "Club Brugge", "Shakhtar Donetsk", "Dinamo Zagreb",
+            "Estrella Roja",
             "Salzburgo", "Spartak Moscú", "Zenit", "CSKA Moscú"
         ],
         4: [
@@ -472,7 +500,8 @@ CONTINENTAL_CLUBS = {
         3: [
             "América", "Chivas", "Cruz Azul", "Pumas", "Tigres", "Monterrey",
             "LAFC", "LA Galaxy", "Seattle Sounders", "Inter Miami", "Toluca",
-            "Pachuca", "Atlanta United", "Saprissa", "Alajuelense", "Herediano",
+            "Pachuca", "Atlanta United", "Saprissa", "Alajuelense",
+            "Herediano",
             "Motagua", "Olimpia de Honduras", "Comunicaciones", "Toronto FC",
             "New York City FC", "Columbus Crew"
         ],
@@ -542,8 +571,10 @@ WORLD_CLUBS = {
         "Villarreal", "Real Sociedad", "Athletic Club", "RB Leipzig",
         "Marsella", "Lyon", "Mónaco", "Celtic", "Galatasaray", "Fenerbahçe",
         "Olympiacos", "Palmeiras", "Peñarol", "Nacional", "Independiente",
-        "Racing Club", "Santos", "São Paulo", "Corinthians", "Atlético Mineiro",
-        "Fluminense", "Colo-Colo", "América", "Chivas", "Cruz Azul", "Al Hilal",
+        "Racing Club", "Santos", "São Paulo", "Corinthians",
+        "Atlético Mineiro",
+        "Fluminense", "Colo-Colo", "América", "Chivas", "Cruz Azul",
+        "Al Hilal",
         "Al Nassr", "Al Ahly", "Zamalek", "Urawa Reds", "Inter Miami",
         "LA Galaxy"
     ],
@@ -555,6 +586,195 @@ WORLD_CLUBS = {
         "Bayer Leverkusen", "Tottenham"
     ]
 }
+
+
+# ======================================================
+# PAÍS DE CADA CLUB (listas continentales y mundiales)
+# ======================================================
+# nombre -> código de país. Parte de crests.PLAIN_NAME_COUNTRY y suma el
+# resto. Los nombres repetidos entre países (Nacional, Olimpia, Municipal,
+# Comunicaciones, Hearts...) quedan con el club más famoso de la lista.
+
+_EXTRA_CLUB_COUNTRY = {
+    "GR": (
+        "AEK Atenas", "Olympiacos", "PAOK",
+    ),
+    "KE": (
+        "AFC Leopards", "Gor Mahia",
+    ),
+    "RW": (
+        "APR", "Rayon Sports",
+    ),
+    "MA": (
+        "AS FAR", "RS Berkane", "Maghreb de Fès", "Raja Casablanca",
+        "Wydad Casablanca",
+    ),
+    "CI": (
+        "ASEC Mimosas", "Africa Sports",
+    ),
+    "SCO": (
+        "Aberdeen", "Celtic", "Hearts", "Hibernian",
+    ),
+    "AU": (
+        "Adelaide United", "Central Coast Mariners", "Melbourne City",
+        "Melbourne Victory", "Perth Glory", "Sydney FC",
+        "Western Sydney Wanderers", "Brisbane Roar",
+    ),
+    "GH": (
+        "Aduana Stars", "Asante Kotoko", "Bechem United", "Dreams FC",
+        "Hearts of Oak", "Medeama",
+    ),
+    "SA": (
+        "Al Ahli", "Al Fateh", "Al Hilal", "Al Ittihad", "Al Nassr",
+        "Al Shabab", "Al Taawoun",
+    ),
+    "AE": (
+        "Al Ain", "Al Jazira", "Al Wahda", "Shabab Al Ahli", "Sharjah",
+    ),
+    "EG": (
+        "Al Ahly", "Al Masry", "Pyramids", "Zamalek",
+    ),
+    "QA": (
+        "Al Arabi", "Al Duhail", "Al Gharafa", "Al Rayyan", "Al Sadd",
+    ),
+    "CR": (
+        "Alajuelense", "Cartaginés", "Herediano", "Saprissa",
+    ),
+    "PE": (
+        "Alianza Lima", "Melgar", "Sporting Cristal", "Universitario",
+    ),
+    "BE": (
+        "Anderlecht", "Club Brugge", "Genk", "Gent", "Standard Lieja",
+    ),
+    "NZ": (
+        "Auckland FC", "Wellington Phoenix",
+    ),
+    "EC": (
+        "Barcelona SC", "Deportivo Quito", "Emelec",
+        "Independiente del Valle", "LDU Quito",
+    ),
+    "NG": (
+        "Enyimba", "Kano Pillars", "Plateau United", "Remo Stars",
+        "Rivers United",
+    ),
+    "BO": (
+        "Bolívar", "Oriente Petrolero", "The Strongest",
+    ),
+    "IN": (
+        "Bengaluru FC", "East Bengal", "Kerala Blasters", "Mohun Bagan",
+        "Mumbai City",
+    ),
+    "CN": (
+        "Beijing Guoan", "Shandong Taishan", "Shanghai Port",
+        "Shanghai Shenhua",
+    ),
+    "TR": (
+        "Besiktas", "Fenerbahçe", "Galatasaray",
+    ),
+    "DK": (
+        "Brøndby", "Midtjylland",
+    ),
+    "CA": (
+        "CF Montréal", "Cavalry FC", "Forge FC", "Pacific FC", "Toronto FC",
+        "Vancouver Whitecaps",
+    ),
+    "DZ": (
+        "CR Belouizdad", "ES Sétif", "JS Kabylie", "MC Alger", "USM Alger",
+    ),
+    "TN": (
+        "CS Sfaxien", "Club Africain", "Espérance de Túnez",
+        "Étoile du Sahel",
+    ),
+    "RU": (
+        "CSKA Moscú", "Spartak Moscú", "Zenit",
+    ),
+    "ZA": (
+        "Cape Town City", "Kaizer Chiefs", "Mamelodi Sundowns",
+        "Orlando Pirates", "Stellenbosch", "SuperSport United",
+    ),
+    "VE": (
+        "Caracas", "Deportivo Táchira",
+    ),
+    "JP": (
+        "Cerezo Osaka", "Consadole Sapporo", "FC Tokyo", "Gamba Osaka",
+        "Júbilo Iwata", "Kashima Antlers", "Kawasaki Frontale",
+        "Nagoya Grampus", "Sanfrecce Hiroshima", "Shimizu S-Pulse",
+        "Urawa Reds", "Vissel Kobe", "Yokohama F. Marinos",
+    ),
+    "DO": (
+        "Cibao FC",
+    ),
+    "GT": (
+        "Comunicaciones", "Municipal",
+    ),
+    "CM": (
+        "Coton Sport", "Union Douala",
+    ),
+    "KR": (
+        "Daegu FC", "FC Seoul", "Gangwon", "Incheon United",
+        "Jeonbuk Motors", "Pohang Steelers", "Suwon Bluewings", "Ulsan HD",
+    ),
+    "SN": (
+        "Diambars", "Jaraaf",
+    ),
+    "UA": (
+        "Dinamo Kiev", "Shakhtar Donetsk",
+    ),
+    "HR": (
+        "Dinamo Zagreb", "Hajduk Split",
+    ),
+    "IR": (
+        "Esteghlal", "Foolad", "Persepolis", "Sepahan", "Tractor",
+    ),
+    "RS": (
+        "Estrella Roja", "Partizán",
+    ),
+    "GN": (
+        "Horoya",
+    ),
+    "HN": (
+        "Marathón", "Motagua", "Olimpia de Honduras", "Real España",
+    ),
+    "JM": (
+        "Waterhouse",
+    ),
+    "PA": (
+        "Tauro", "Plaza Amador",
+    ),
+    "PL": (
+        "Legia Varsovia", "Lech Poznań",
+    ),
+    "SE": (
+        "Malmö",
+    ),
+    "NO": (
+        "Rosenborg",
+    ),
+    "AT": (
+        "Rapid Viena", "Salzburgo",
+    ),
+    "CZ": (
+        "Slavia Praga", "Sparta Praga", "Viktoria Plzeň",
+    ),
+    "CH": (
+        "Young Boys",
+    ),
+    "TZ": (
+        "Simba SC", "Young Africans",
+    ),
+    "CD": (
+        "TP Mazembe",
+    ),
+    "ML": (
+        "Stade Malien",
+    ),
+}
+
+CLUB_COUNTRY = dict(PLAIN_NAME_COUNTRY)
+
+for _code, _names in _EXTRA_CLUB_COUNTRY.items():
+    for _name in _names:
+        CLUB_COUNTRY[_name] = _code
 
 
 # ======================================================
@@ -609,3 +829,34 @@ def tier_label(country, country_name, division, game_name):
         )
 
     return None
+
+
+def continent_countries(continent):
+    """Códigos de país de un continente, ordenados (para sorteos
+    deterministas)."""
+
+    return sorted(
+        code for code, cont in COUNTRY_CONTINENT.items() if cont == continent
+    )
+
+
+def team_country(name, league_country, division):
+    """País de un club. En las categorías nacionales (5 a 8) es el de la
+    liga; en las demás, el del club real y, si el nombre es generado, uno
+    determinista (hash propio, no toca ningún rng) entre los países del
+    continente (divisiones 3 y 4) o de todo el mundo (1 y 2)."""
+
+    if division >= 5:
+        return league_country
+
+    real = CLUB_COUNTRY.get(name)
+
+    if real is not None:
+        return real
+
+    if division >= 3:
+        codes = continent_countries(country_continent(league_country))
+    else:
+        codes = sorted(COUNTRY_CONTINENT)
+
+    return codes[zlib.crc32(name.encode("utf-8")) % len(codes)]

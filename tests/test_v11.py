@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import app as app_module
-from game import (
+import app as app_module  # noqa: E402
+from game import (  # noqa: E402
     Game, ACADEMY_SIZE, EXTRA_YOUTH_PENALTY, scout_count_odds,
     roll_scout_count, private_rng
 )
@@ -100,7 +100,9 @@ class AuthTests(unittest.TestCase):
 
         self.client.post("/api/restart", json={"club_name": "Mi Club"})
 
-        self.auth("register", username="pepe", password="1234", keep_guest=True)
+        self.auth(
+            "register", username="pepe", password="1234", keep_guest=True
+        )
 
         self.assertEqual(self.club(), "Mi Club")
         self.assertTrue(os.path.exists(self.save_path))
@@ -112,7 +114,9 @@ class AuthTests(unittest.TestCase):
 
         self.client.post("/api/restart", json={"club_name": "Mi Club"})
 
-        self.auth("register", username="pepe", password="1234", keep_guest=False)
+        self.auth(
+            "register", username="pepe", password="1234", keep_guest=False
+        )
 
         self.assertNotEqual(self.club(), "Mi Club")
 

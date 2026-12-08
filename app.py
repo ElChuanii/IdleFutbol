@@ -7,7 +7,10 @@ import shutil
 import threading
 import time
 
-from flask import Flask, render_template, jsonify, request, session, has_request_context
+from flask import (
+    Flask, render_template, jsonify, request, session,
+    has_request_context
+)
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -44,7 +47,10 @@ JOIN_FAIL_MAX = 10
 
 JOIN_FAIL_WINDOW = 600
 
-SHARED_MSG = "Estás jugando una partida compartida: salí primero para hacer eso."
+SHARED_MSG = (
+    "Estás jugando una partida compartida: "
+    "salí primero para hacer eso."
+)
 
 
 # ==========================================================
@@ -181,7 +187,8 @@ def slot_path(base_path, slot):
 
 
 def guest_token():
-    """Identificador del visitante (solo modo web); None si no hay uno válido."""
+    """Identificador del visitante (solo modo web); None si no hay
+    uno válido."""
 
     if not app.config["WEB_MODE"] or not has_request_context():
 
@@ -313,7 +320,8 @@ def share_rel(path):
 
 
 def share_abs(rel):
-    """Ruta absoluta de una ruta relativa guardada; None si se sale de saves."""
+    """Ruta absoluta de una ruta relativa guardada; None si se sale
+    de saves."""
 
     if not isinstance(rel, str) or not rel or os.path.isabs(rel):
 
@@ -339,7 +347,8 @@ def share_abs(rel):
 
         return None
 
-    # Misma forma que las rutas propias: así comparten la misma entrada de caché
+    # Misma forma que las rutas propias: así comparten la misma
+    # entrada de caché
     return path
 
 
@@ -358,7 +367,8 @@ def share_code_for(path):
 
 
 def joined_resolved():
-    """(código, ruta absoluta) de la partida compartida a la que se unió, o None."""
+    """(código, ruta absoluta) de la partida compartida a la que se
+    unió, o None."""
 
     if not has_request_context():
 
@@ -589,7 +599,8 @@ def save_game():
 
 
 def put_game(path, new_game):
-    """Guarda en la caché (LRU); si se pasa del tope, baja a disco la más vieja."""
+    """Guarda en la caché (LRU); si se pasa del tope, baja a disco
+    la más vieja."""
 
     games[path] = new_game
 
@@ -660,9 +671,9 @@ def game_state():
     return decorate_state(game.get_state(now()))
 
 
-def action_response(success, status=200):
+def action_response(success, status=200, extra=None):
 
-    return jsonify({
+    body = {
 
         "success": success,
 
@@ -672,7 +683,40 @@ def action_response(success, status=200):
         "game":
             decorate_state(game.get_state(now()))
 
-    }), status
+    }
+
+    if extra:
+
+        body.update(extra)
+
+    return jsonify(body), status
+
+
+def play_response(method):
+    """Juega un partido (play_round, play_cup o play_confines). Con
+    {"watch": true} suma la línea de tiempo para mirarlo (el resultado
+    ya está jugado y guardado)."""
+
+    current = current_game()
+
+    data = request.get_json(silent=True)
+    watch = isinstance(data, dict) and data.get("watch") is True
+
+    before = current.last_match
+    lineup = current.watch_lineup() if watch else None
+
+    success = getattr(current, method)(now())
+
+    save_game()
+
+    timeline = None
+
+    if watch and success and current.last_match is not before:
+        timeline = current.match_timeline(lineup)
+
+    return action_response(
+        success, extra={"timeline": timeline} if timeline else None
+    )
 
 
 def read_int(data, key):
@@ -737,7 +781,11 @@ def get_state():
         auto_played = current.tick_income["auto_matches"] > 0
 
         # Lo que juega el cuerpo técnico se guarda enseguida
-        if auto_played or now() - last_saves.get(current_save_path(), 0.0) >= AUTOSAVE_SECONDS:
+        if (
+            auto_played
+            or now() - last_saves.get(current_save_path(), 0.0)
+            >= AUTOSAVE_SECONDS
+        ):
 
             save_game()
 
@@ -773,7 +821,7 @@ def train():
 
         times = data.get("times", 1)
 
-        if (
+        if times != "max" and (
             isinstance(times, bool)
             or not isinstance(times, int)
             or times < 1
@@ -787,6 +835,73 @@ def train():
         save_game()
 
         return action_response(done > 0)
+
+
+# ==========================================================
+# DETALLE DE UN EQUIPO Y FICHAJES A RIVALES
+# ==========================================================
+
+@app.route("/api/team/<int:team_id>")
+def team_detail(team_id):
+
+    with lock:
+
+        current = current_game()
+
+        detail = current.team_detail(team_id)
+
+        if detail is None:
+
+            return jsonify({
+                "success": False,
+                "message": "Ese equipo no existe."
+            }), 404
+
+        return jsonify({"success": True, "team": detail})
+
+
+@app.route("/api/team/bid", methods=["POST"])
+def team_bid():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        team_id = read_int(data, "team_id")
+        player_id = data.get("player_id")
+        tier = data.get("tier")
+
+        if team_id is None:
+
+            return error_response("Equipo inválido.")
+
+        if not isinstance(player_id, str) or not isinstance(tier, str):
+
+            return error_response("Oferta inválida.")
+
+        success = current.bid_rival_player(team_id, player_id, tier)
+
+        save_game()
+
+        response, status = action_response(success)
+
+        # El detalle actualizado, para repintar el modal
+        detail = current.team_detail(team_id)
+
+        if detail is not None:
+
+            payload = response.get_json()
+            payload["team"] = detail
+
+            return jsonify(payload), status
+
+        return response, status
 
 
 # ==========================================================
@@ -812,7 +927,73 @@ def facility_upgrade():
 
             return error_response("Instalación inválida.")
 
-        success = current.upgrade_facility(key)
+        times = data.get("times", 1)
+
+        if times != 1 and times != "max":
+
+            return error_response("Cantidad inválida.")
+
+        if isinstance(times, bool):
+
+            return error_response("Cantidad inválida.")
+
+        success = current.upgrade_facility(key, times)
+
+        save_game()
+
+        return action_response(success)
+
+
+# ==========================================================
+# PRÉSTAMOS
+# ==========================================================
+
+@app.route("/api/loan/take", methods=["POST"])
+def loan_take():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        size = data.get("size")
+
+        if not isinstance(size, str):
+
+            return error_response("Préstamo inválido.")
+
+        success = current.take_loan(size)
+
+        save_game()
+
+        return action_response(success)
+
+
+@app.route("/api/loan/payoff", methods=["POST"])
+def loan_payoff():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        loan_id = read_int(data, "loan_id")
+
+        if loan_id is None:
+
+            return error_response("Préstamo inválido.")
+
+        success = current.payoff_loan(loan_id)
 
         save_game()
 
@@ -1054,6 +1235,99 @@ def academy_scout():
         return action_response(success)
 
 
+@app.route("/api/academy/train", methods=["POST"])
+def academy_train():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        youth_id = read_int(data, "youth_id")
+
+        if youth_id is None:
+
+            return error_response("Juvenil inválido.")
+
+        if current.find_youth(youth_id) is None:
+
+            return error_response("Ese juvenil no está en la cantera.")
+
+        times = data.get("times", 1)
+
+        if times != "max" and (
+            isinstance(times, bool)
+            or not isinstance(times, int)
+            or times < 1
+            or times > 100
+        ):
+
+            return error_response("Cantidad inválida.")
+
+        success, _ = current.train_youth(youth_id, times)
+
+        save_game()
+
+        return action_response(success)
+
+
+@app.route("/api/player/motivate", methods=["POST"])
+def player_motivate():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        player_id = read_int(data, "player_id")
+
+        if player_id is None:
+
+            return error_response("Jugador inválido.")
+
+        success = current.motivate_player(player_id)
+
+        save_game()
+
+        return action_response(success)
+
+
+@app.route("/api/player/special-training", methods=["POST"])
+def player_special_training():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        player_id = read_int(data, "player_id")
+
+        if player_id is None:
+
+            return error_response("Jugador inválido.")
+
+        success = current.start_special_training(player_id)
+
+        save_game()
+
+        return action_response(success)
+
+
 @app.route("/api/academy/promote", methods=["POST"])
 def academy_promote():
 
@@ -1161,6 +1435,77 @@ def squad_swap():
             return error_response("Ese jugador no es suplente.")
 
         success = current.swap_players(starter_id, bench_id)
+
+        save_game()
+
+        return action_response(success)
+
+
+@app.route("/api/lineup/best", methods=["POST"])
+def lineup_best():
+
+    with lock:
+
+        current = current_game()
+
+        success = current.pick_best_xi()
+
+        save_game()
+
+        return action_response(success)
+
+
+@app.route("/api/squad/captain", methods=["POST"])
+def squad_captain():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        # Sin player_id (o null) se deja vacante el brazalete
+        player_id = read_int(data, "player_id")
+
+        if player_id is None and data.get("player_id") is not None:
+
+            return error_response("Jugador inválido.")
+
+        if player_id is not None and current.find_player(player_id) is None:
+
+            return error_response("Ese jugador no existe.")
+
+        success = current.set_captain(player_id)
+
+        save_game()
+
+        return action_response(success)
+
+
+@app.route("/api/hall/coach", methods=["POST"])
+def hall_coach():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        index = read_int(data, "index")
+
+        if index is None:
+
+            return error_response("Leyenda inválida.")
+
+        success = current.hire_legend(index)
 
         save_game()
 
@@ -1302,13 +1647,7 @@ def match():
 
     with lock:
 
-        current = current_game()
-
-        success = current.play_round(now())
-
-        save_game()
-
-        return action_response(success)
+        return play_response("play_round")
 
 
 # ==========================================================
@@ -1320,13 +1659,7 @@ def cup():
 
     with lock:
 
-        current = current_game()
-
-        success = current.play_cup(now())
-
-        save_game()
-
-        return action_response(success)
+        return play_response("play_cup")
 
 
 # ==========================================================
@@ -1360,13 +1693,7 @@ def confines():
 
     with lock:
 
-        current = current_game()
-
-        success = current.play_confines(now())
-
-        save_game()
-
-        return action_response(success)
+        return play_response("play_confines")
 
 
 # ==========================================================
@@ -1389,6 +1716,10 @@ def objectives_claim():
         if data.get("bonus") is True:
 
             success = current.claim_objective_bonus()
+
+        elif data.get("challenge") is True:
+
+            success = current.claim_challenge()
 
         else:
 
@@ -2204,7 +2535,10 @@ def share_join():
 
         entry = load_shares().get(code) if code else None
 
-        path = share_abs(entry.get("path")) if isinstance(entry, dict) else None
+        path = (
+            share_abs(entry.get("path"))
+            if isinstance(entry, dict) else None
+        )
 
         if path is None or not os.path.exists(path):
 
@@ -2214,7 +2548,10 @@ def share_join():
 
             return error_response("Ese código no existe.")
 
-        if joined_code() is None and os.path.normcase(path) == os.path.normcase(own_save_path()):
+        if (
+            joined_code() is None
+            and os.path.normcase(path) == os.path.normcase(own_save_path())
+        ):
 
             return error_response("Ese código es de tu propia partida.")
 

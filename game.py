@@ -6,9 +6,12 @@ import zlib
 from names import (
     FIRST_NAMES, LAST_NAMES, TEAM_PREFIXES, TEAM_PLACES, DIVISION_NAMES,
     DIVISION_CLUBS, CUP_NAMES,
-    REGION_NAMES, CONFINES_CLUBS
+    REGION_NAMES, CONFINES_CLUBS, SURNAME_COUNTRIES
 )
-from clubs import club_pool, tier_label, national_tier, NATIONAL_LEAGUES
+from crests import club_crest
+from clubs import (
+    club_pool, tier_label, national_tier, NATIONAL_LEAGUES, team_country
+)
 
 
 # ======================================================
@@ -40,7 +43,13 @@ OVERALL_WEIGHTS = {
 }
 
 STAT_GROWTH = 0.10
-MAX_LEVEL = 100
+MAX_LEVEL = 200
+# Techo natural (talento, fichajes, rivales): solo el entrenamiento
+# especial lo supera, hasta MAX_LEVEL.
+NATURAL_MAX_LEVEL = 100
+OVR_MAX = 200
+# Tope de entrenamientos en una sola compra ("Max")
+TRAIN_MAX_STEPS = 10000
 START_COINS = 50
 LOWEST_DIVISION = 8
 
@@ -55,7 +64,23 @@ PROMOTION_SLOTS = 2
 RELEGATION_SLOTS = 2
 OFFLINE_CAP = 8 * 3600
 OFFLINE_THRESHOLD = 60
-MATCH_COOLDOWN = 10
+MATCH_COOLDOWN = 1
+
+# ======================================================
+# PRÉSTAMOS
+# ======================================================
+
+LOAN_MAX_ACTIVE = 3
+LOAN_INCOME_CUT = 0.20
+ERA_INCOME_MULT = 3           # desde la 2da era todo ingreso vale x3
+LOAN_INTEREST = 0.25
+LOAN_MIN_BASE = 300
+LOAN_ROUND = 100
+LOAN_SIZES = (
+    ("small", "Chico", 1.0),
+    ("medium", "Mediano", 2.5),
+    ("large", "Grande", 5.0)
+)
 HOME_BONUS = 1.10
 GOAL_BONUS = 10            # por cada gol propio (escala por división)
 MARGIN_BONUS = 5           # por cada gol de diferencia al ganar
@@ -67,7 +92,7 @@ RIVAL_SPREAD_MAX = 1.10    # el más fuerte (antes 1.20)
 
 RIVAL_COUNT = LEAGUE_SIZE - 1
 
-BENCH_SIZE = 5
+BENCH_SIZE = 11
 MARKET_SIZE = 4
 MARKET_REFRESH_MATCHES = 12     # partidos de tu club entre vidrieras
 
@@ -89,9 +114,14 @@ GYM_COEF = 0.05
 TALENT_SLOPE = 3.0
 
 # Cobro de jugadores: cada uno deja monedas cada tanto
-INCOME_INTERVAL_BASE = 60.0
-INCOME_INTERVAL_STEP = 0.5
-INCOME_INTERVAL_MIN = 20.0
+INCOME_INTERVAL_BASE = 30.0
+INCOME_INTERVAL_STEP = 0.25
+INCOME_INTERVAL_MIN = 10.0
+# Nadie espera más de esto entre cobros (tampoco el banco)
+INCOME_INTERVAL_MAX = 30.0
+# Los ciclos son el doble de rápidos: cada uno paga esta fracción, con
+# decimales acumulados en income_frac
+PLAYER_PAY_SCALE = 0.5
 INCOME_PAYOUT_GROWTH = 0.04
 INCOME_BENCH_SLOWDOWN = 2.0
 SHOP_COEF = 0.03
@@ -164,6 +194,23 @@ ACADEMY_SIZE = 6
 ACADEMY_XP_MULT = 1.5
 ACADEMY_CAP_RATIO = 0.80
 ACADEMY_MIN_CAP = 5
+YOUTH_TRAIN_COST_MULT = 3
+YOUTH_TRAIN_TALENT_STEP = 0.004
+YOUTH_TRAIN_TALENT_MAX = 0.08
+
+# Fichajes a rivales (desde el detalle de un equipo)
+RIVAL_BUYS_PER_SEASON = 2
+RIVAL_BUY_DROP = 0.03
+RIVAL_FIGURE_PRICE = 1.5
+RIVAL_STARTER_SPREAD = (-0.03, 0.10)
+RIVAL_SUB_SPREAD = (-0.10, 0.02)
+RIVAL_SUBS = ("ARQ", "DEF", "DEF", "MED", "DEL")
+# (clave, nombre, multiplicador del precio, chance de aceptar)
+RIVAL_BID_TIERS = (
+    ("low", "Baja", 1.0, 0.25),
+    ("fair", "Justa", 1.4, 0.60),
+    ("high", "Irresistible", 2.0, 0.95)
+)
 SCOUT_SLOTS = 3
 SCOUT_COST_BASE = 60
 SCOUT_BASE_MATCHES = 24
@@ -227,35 +274,45 @@ REGIONS = {
         "name": "Sudamérica", "tagline": "Gambeta de potrero",
         "cost": 1.0, "time": 1.0, "talent": 0.04, "level": 0.0, "xp": 1.0,
         "style": (1.08, 0.96, 1.00), "weights": (4, 1, 2, 5),
-        "position_talent": {"ARQ": 0.08, "DEF": -0.03, "MED": 0.0, "DEL": 0.08},
+        "position_talent": {
+            "ARQ": 0.08, "DEF": -0.03, "MED": 0.0, "DEL": 0.08
+        },
         "age_min": 16
     },
     "europa": {
         "name": "Europa", "tagline": "Escuela táctica",
         "cost": 1.6, "time": 0.75, "talent": 0.0, "level": 0.15, "xp": 1.0,
         "style": (1.00, 1.06, 0.98), "weights": (1, 5, 5, 1),
-        "position_talent": {"ARQ": 0.0, "DEF": 0.08, "MED": 0.08, "DEL": -0.03},
+        "position_talent": {
+            "ARQ": 0.0, "DEF": 0.08, "MED": 0.08, "DEL": -0.03
+        },
         "age_min": 16
     },
     "africa": {
         "name": "África", "tagline": "Diamantes en bruto",
         "cost": 0.7, "time": 1.5, "talent": 0.06, "level": -0.10, "xp": 1.0,
         "style": (1.02, 0.96, 1.10), "weights": (1, 3, 2, 5),
-        "position_talent": {"ARQ": -0.03, "DEF": 0.04, "MED": 0.0, "DEL": 0.08},
+        "position_talent": {
+            "ARQ": -0.03, "DEF": 0.04, "MED": 0.0, "DEL": 0.08
+        },
         "age_min": 16
     },
     "asia": {
         "name": "Asia", "tagline": "Disciplina y velocidad",
         "cost": 0.9, "time": 0.6, "talent": -0.04, "level": 0.0, "xp": 1.25,
         "style": (1.02, 1.02, 1.02), "weights": (1, 2, 3, 5),
-        "position_talent": {"ARQ": -0.03, "DEF": 0.0, "MED": 0.04, "DEL": 0.08},
+        "position_talent": {
+            "ARQ": -0.03, "DEF": 0.0, "MED": 0.04, "DEL": 0.08
+        },
         "age_min": 16
     },
     "norteamerica": {
         "name": "Norteamérica", "tagline": "Atletas universitarios",
         "cost": 1.2, "time": 1.2, "talent": 0.0, "level": 0.05, "xp": 1.0,
         "style": (0.96, 1.04, 1.06), "weights": (2, 2, 5, 1),
-        "position_talent": {"ARQ": 0.04, "DEF": 0.0, "MED": 0.08, "DEL": -0.03},
+        "position_talent": {
+            "ARQ": 0.04, "DEF": 0.0, "MED": 0.08, "DEL": -0.03
+        },
         "age_min": 18
     }
 }
@@ -305,6 +362,12 @@ NARRATION_KINDS = (
     ("chance", 4), ("save", 3), ("post", 1), ("corner", 2), ("yellow", 2)
 )
 NARRATION_HOME_EDGE = 1.2
+
+# Partido en vivo: la línea de tiempo que mueve el visor (V33)
+TIMELINE_VERSION = 2
+TIMELINE_PHASES = 36
+TIMELINE_MAX_EVENTS = 40
+TIMELINE_PLAYS = ("goal", "chance", "post", "corner", "save")
 
 NARRATION_TEXTS = {
     "chance": (
@@ -411,6 +474,7 @@ AGE_LEGACY = (20, 27)
 AGE_DECLINE_START = 32
 AGE_DECLINE_STEP = 0.03
 AGE_DECLINE_FLOOR = 0.70
+IDOL_AGE = 14               # el Ídolo eterno renace a esta edad
 RETIRE_BASE = 35
 RETIRE_SPREAD = 3
 LONGEVO_YEARS = 2
@@ -426,6 +490,30 @@ HALL_MIN_MATCHES = 60
 HALL_MIN_GOALS = 30
 HALL_MIN_TITLES = 3
 HALL_MIN_AWARDS = 1
+
+# ==== V41: capitán, química, puestos secundarios y DT leyenda ====
+CAPTAIN_MULT = 1.01
+CAPTAIN_FORM_SHIFT = 0.05
+
+# La química sale de las temporadas que llevan juntos los titulares y de
+# los compatriotas del once; con CHEMISTRY_CAP = 0 no cuenta nada
+CHEMISTRY_CAP = 0.03
+CHEMISTRY_SEASON_STEP = 0.004
+CHEMISTRY_SEASON_MAX = 4
+CHEMISTRY_GROUP_STEP = 0.002
+CHEMISTRY_GROUP_FREE = 3
+
+# Puesto secundario: 25% de los jugadores, siempre en una línea vecina
+SECONDARY_SHARE = 25
+SECONDARY_OPTIONS = {
+    "DEF": ("MED",), "MED": ("DEF", "DEL"), "DEL": ("MED",)
+}
+SECONDARY_STAT_FACTOR = 0.95
+
+# DT leyenda: un jugador del Salón de la Fama entrena una línea
+COACH_BONUS = 0.02
+COACH_OFFENSE_SHARE = 0.5
+COACH_GLORY_COST = 5
 
 BID_SLOTS = 2
 BID_CHECK_MATCHES = 8
@@ -450,7 +538,7 @@ STAT_KEYS = (
     "signings", "legend_signings", "youth_promotions", "facility_upgrades",
     "seasons", "promotions", "unbeaten_leagues", "doubles", "boots",
     "retirements", "objectives_done", "events_done", "match_coins",
-    "refounds"
+    "refounds", "legends_200"
 )
 BIG_WIN_MARGIN = 5
 OBJ_BIG_MARGIN = 3
@@ -460,6 +548,7 @@ OBJ_DAY_OFFSET = -3 * 3600
 OBJ_COUNT = 3
 OBJ_REWARD = {"easy": 2, "hard": 4}     # en partidos ganados (W)
 OBJ_BONUS = 6
+OBJ_CHALLENGE_REWARD = 3                # el desafío del día paga 3 W
 
 # clave, texto, (fácil, difícil), contadores que lo alimentan
 OBJECTIVES = (
@@ -478,8 +567,25 @@ OBJECTIVES = (
 )
 OBJECTIVE_KEYS = tuple(o[0] for o in OBJECTIVES)
 
+# V40: el desafío del día (un casillero extra al lado de los 3 objetivos).
+# clave, texto; se cumple de una sola vez, en un partido
+CHALLENGES = (
+    ("away_clean", "Ganá de visitante sin recibir goles"),
+    ("comeback", "Dalo vuelta: ganá un partido que ibas perdiendo"),
+    ("brace", "Que un mismo jugador tuyo meta 2 goles en un partido"),
+    ("four", "Metele 4 goles o más a un rival en un partido"),
+    ("classic", "Ganale al clásico rival"),
+    ("cup", "Ganá un cruce de copa")
+)
+CHALLENGE_KEYS = tuple(c[0] for c in CHALLENGES)
+
+# V40: récords e historia del club
+HISTORY_CAP = 60
+RECORDS_TOP = 10
+
 # Logros: clave, nombre, texto, fuente del valor, escalones, Gloria al final
-ACH_REWARD = (1, 2, 4)           # el plan decía (5, 10, 20): ver README (balance)
+# el plan decía (5, 10, 20): ver README (balance)
+ACH_REWARD = (1, 2, 4)
 ACHIEVEMENTS = (
     ("debut", "Primera alegría", "Partidos ganados: {n}", "wins",
      (1,), 0),
@@ -520,7 +626,9 @@ ACHIEVEMENTS = (
     ("confines", "Hasta los confines", "Copas de los Confines: {n}",
      "confines_titles", (1, 3), 2),
     ("refundador", "Volver a empezar", "Refundaciones: {n}", "refounds",
-     (1, 3, 5), 0)
+     (1, 3, 5), 0),
+    ("leyendas", "Leyendas de 200", "Jugadores que llegaron al nivel 200: {n}",
+     "legends_200", (1, 3, 5), 2)
 )
 ACHIEVEMENT_KEYS = tuple(a[0] for a in ACHIEVEMENTS)
 
@@ -567,7 +675,14 @@ CONFINES_UNLOCK = (5, 9, 13)
 CONFINES_WIN_PRIZE = (150, 300, 800)
 CONFINES_LOSS_PRIZE = 30
 CONFINES_GLORY = 1
-CONFINES_BASE = 0.90      # el plan decía 1,00: ver README (criterio de balance)
+# Gloria por cada jugador que llega al nivel máximo (una vez por jugador)
+LEGEND_LEVEL_GLORY = 5
+# Gloria por un equipo de leyenda: la Fuerza del once (con la forma)
+# llega a 200. Una vez por era (se puede volver a ganar al refundar)
+TEAM_STRENGTH_GOAL = 200
+TEAM_STRENGTH_GLORY = 20
+# el plan decía 1,00: ver README (criterio de balance)
+CONFINES_BASE = 0.90
 CONFINES_STEP = 0.02      # el plan decía 0,05
 CONFINES_JITTER = (0.97, 1.03)
 
@@ -581,13 +696,22 @@ REFOUND_HALL_CAP = 5
 GLORY_UPGRADES = (
     # clave, nombre, efecto por nivel, nivel máximo, costo base
     ("mistica", "Mística", "+40% de XP idle", 10, 2),
-    ("socios", "Socios vitalicios", "+40% en premios de partidos, copas y temporada", 10, 2),
+    (
+        "socios", "Socios vitalicios",
+        "+40% en premios de partidos, copas y temporada", 10, 2
+    ),
     ("herencia", "Herencia", "+400 monedas al empezar", 5, 1),
     ("obra", "Mano de obra", "-5% en el costo de las instalaciones", 5, 2),
-    ("semillero", "Semillero", "+1 punto de chance de mejores jugadores", 5, 3),
+    (
+        "semillero", "Semillero",
+        "+1 punto de chance de mejores jugadores", 5, 3
+    ),
     ("aguante", "Aguante", "+1 hora de tope offline", 4, 3),
     ("atajo", "Atajo", "Arrancás una división más arriba", 2, 5),
-    ("cuerpo", "Cuerpo técnico vitalicio", "El cuerpo técnico sobrevive a la refundación", 1, 8),
+    (
+        "cuerpo", "Cuerpo técnico vitalicio",
+        "El cuerpo técnico sobrevive a la refundación", 1, 8
+    ),
     ("idolo", "Ídolo eterno", "Un jugador se queda al refundar", 1, 6)
 )
 GLORY_SPEC = {u[0]: u for u in GLORY_UPGRADES}
@@ -645,7 +769,10 @@ def _poly(color, points):
 
 
 def _crescent(color, cut, x, y, r):
-    return {"t": "crescent", "color": color, "cut": cut, "x": x, "y": y, "r": r}
+    return {
+        "t": "crescent", "color": color, "cut": cut,
+        "x": x, "y": y, "r": r
+    }
 
 
 def _canton(color, w, h):
@@ -653,30 +780,50 @@ def _canton(color, w, h):
 
 
 COUNTRIES = (
-    ("AR", "Argentina", _flag("h", ("#74acdf", "#ffffff", "#74acdf"), "#f6b40e")),
-    ("UY", "Uruguay", _flag("h", ("#ffffff", "#0038a8", "#ffffff", "#0038a8", "#ffffff"), "#fcd116")),
-    ("CL", "Chile", _flag("h", ("#ffffff", "#d52b1e"), shapes=[_canton("#0039a6", 10, 10), _star("#ffffff", 5, 5, 3)])),
+    ("AR", "Argentina", _flag(
+        "h", ("#74acdf", "#ffffff", "#74acdf"), "#f6b40e"
+    )),
+    ("UY", "Uruguay", _flag(
+        "h",
+        ("#ffffff", "#0038a8", "#ffffff", "#0038a8", "#ffffff"),
+        "#fcd116"
+    )),
+    ("CL", "Chile", _flag("h", ("#ffffff", "#d52b1e"), shapes=[
+        _canton("#0039a6", 10, 10), _star("#ffffff", 5, 5, 3)
+    ])),
     ("PY", "Paraguay", _flag("h", ("#d52b1e", "#ffffff", "#0038a8"))),
     ("BO", "Bolivia", _flag("h", ("#d52b1e", "#f9e300", "#007934"))),
     ("PE", "Perú", _flag("v", ("#d91023", "#ffffff", "#d91023"))),
-    ("CO", "Colombia", _flag("h", ("#fcd116", "#fcd116", "#003893", "#ce1126"))),
+    ("CO", "Colombia", _flag(
+        "h", ("#fcd116", "#fcd116", "#003893", "#ce1126")
+    )),
     ("VE", "Venezuela", _flag("h", ("#fcd116", "#00247d", "#cf142b"))),
-    ("EC", "Ecuador", _flag("h", ("#fcd116", "#fcd116", "#034ea2", "#ed1c24"))),
+    ("EC", "Ecuador", _flag(
+        "h", ("#fcd116", "#fcd116", "#034ea2", "#ed1c24")
+    )),
     ("BR", "Brasil", _flag("h", ("#009c3b",), "#002776", "#ffdf00")),
     ("MX", "México", _flag("v", ("#006847", "#ffffff", "#ce1126"))),
-    ("CR", "Costa Rica", _flag("h", ("#002b7f", "#ffffff", "#ce1126", "#ce1126", "#ffffff", "#002b7f"))),
+    ("CR", "Costa Rica", _flag("h", (
+        "#002b7f", "#ffffff", "#ce1126", "#ce1126", "#ffffff", "#002b7f"
+    ))),
     ("ES", "España", _flag("h", ("#aa151b", "#f1bf00", "#f1bf00", "#aa151b"))),
     ("IT", "Italia", _flag("v", ("#009246", "#ffffff", "#ce2b37"))),
     ("FR", "Francia", _flag("v", ("#0055a4", "#ffffff", "#ef4135"))),
     ("DE", "Alemania", _flag("h", ("#000000", "#dd0000", "#ffce00"))),
     ("NL", "Países Bajos", _flag("h", ("#ae1c28", "#ffffff", "#21468b"))),
-    ("PT", "Portugal", _flag("v", ("#006600", "#ff0000", "#ff0000"), "#ffcc00")),
+    ("PT", "Portugal", _flag(
+        "v", ("#006600", "#ff0000", "#ff0000"), "#ffcc00"
+    )),
     ("BE", "Bélgica", _flag("v", ("#000000", "#fdda24", "#ef3340"))),
     ("IE", "Irlanda", _flag("v", ("#169b62", "#ffffff", "#ff883e"))),
     ("NG", "Nigeria", _flag("v", ("#008751", "#ffffff", "#008751"))),
     ("JP", "Japón", _flag("h", ("#ffffff",), "#bc002d")),
-    ("ENG", "Inglaterra", _flag("h", ("#ffffff",), shapes=[_cross("#cf081f", 4)])),
-    ("SCO", "Escocia", _flag("h", ("#0065bd",), shapes=[{"t": "saltire", "color": "#ffffff", "width": 3}])),
+    ("ENG", "Inglaterra", _flag(
+        "h", ("#ffffff",), shapes=[_cross("#cf081f", 4)]
+    )),
+    ("SCO", "Escocia", _flag("h", ("#0065bd",), shapes=[
+        {"t": "saltire", "color": "#ffffff", "width": 3}
+    ])),
     ("WAL", "Gales", _flag("h", ("#ffffff", "#00b140"), "#d30731")),
     ("CN", "China", _flag("h", ("#de2910",), shapes=[
         _star("#ffde00", 6, 5.5, 3.6), _star("#ffde00", 11.5, 2.2, 1),
@@ -684,69 +831,266 @@ COUNTRIES = (
         _star("#ffde00", 11.5, 9.8, 1)])),
     ("RU", "Rusia", _flag("h", ("#ffffff", "#0039a6", "#d52b1e"))),
     ("US", "Estados Unidos", _flag("h", (
-        "#b22234", "#ffffff", "#b22234", "#ffffff", "#b22234", "#ffffff", "#b22234"
+        "#b22234", "#ffffff", "#b22234", "#ffffff", "#b22234", "#ffffff",
+        "#b22234"
     ), shapes=[_canton("#3c3b6e", 13, 11), _star("#ffffff", 6.5, 5.5, 3)])),
-    ("CA", "Canadá", _flag("v", ("#d52b1e", "#ffffff", "#ffffff", "#d52b1e"), shapes=[_star("#d52b1e", 15, 10.5, 4.2)])),
+    ("CA", "Canadá", _flag(
+        "v", ("#d52b1e", "#ffffff", "#ffffff", "#d52b1e"),
+        shapes=[_star("#d52b1e", 15, 10.5, 4.2)]
+    )),
     ("AU", "Australia", _flag("h", ("#00247d",), shapes=[
         {"t": "jack", "w": 15, "h": 10}, _star("#ffffff", 7.5, 15.5, 2.8),
         _star("#ffffff", 22, 4, 1.5), _star("#ffffff", 26, 9, 1.5),
         _star("#ffffff", 22, 16, 1.5), _star("#ffffff", 18, 10.5, 1.5)])),
-    ("KR", "Corea del Sur", _flag("h", ("#ffffff",), "#cd2e3a", shapes=[_disc("#0047a0", 15, 12.6, 2.4)])),
+    ("KR", "Corea del Sur", _flag(
+        "h", ("#ffffff",), "#cd2e3a",
+        shapes=[_disc("#0047a0", 15, 12.6, 2.4)]
+    )),
     ("SA", "Arabia Saudita", _flag("h", ("#006c35",), shapes=[
-        _rect("#ffffff", 7, 6.5, 16, 2.6), _rect("#ffffff", 7, 12.5, 16, 1.4)])),
+        _rect("#ffffff", 7, 6.5, 16, 2.6),
+        _rect("#ffffff", 7, 12.5, 16, 1.4)
+    ])),
     ("QA", "Catar", _flag("h", ("#8d1b3d",), shapes=[
         _rect("#ffffff", 0, 0, 8, 20),
-        _poly("#ffffff", "8,0 12,2 8,4 12,6 8,8 12,10 8,12 12,14 8,16 12,18 8,20")])),
+        _poly(
+            "#ffffff",
+            "8,0 12,2 8,4 12,6 8,8 12,10 8,12 12,14 8,16 12,18 8,20"
+        )
+    ])),
     ("IR", "Irán", _flag("h", ("#239f40", "#ffffff", "#da0000"), "#da0000")),
-    ("IN", "India", _flag("h", ("#ff9933", "#ffffff", "#138808"), shapes=[_disc("#000080", 15, 10, 2.4)])),
+    ("IN", "India", _flag(
+        "h", ("#ff9933", "#ffffff", "#138808"),
+        shapes=[_disc("#000080", 15, 10, 2.4)]
+    )),
     ("TR", "Turquía", _flag("h", ("#e30a17",), shapes=[
-        _crescent("#ffffff", "#e30a17", 11, 10, 5.4), _star("#ffffff", 17.5, 10, 2.4)])),
+        _crescent("#ffffff", "#e30a17", 11, 10, 5.4),
+        _star("#ffffff", 17.5, 10, 2.4)
+    ])),
     ("GR", "Grecia", _flag("h", (
         "#0d5eaf", "#ffffff", "#0d5eaf", "#ffffff", "#0d5eaf",
         "#ffffff", "#0d5eaf", "#ffffff", "#0d5eaf"
-    ), shapes=[_canton("#0d5eaf", 11.2, 11.2), _cross("#ffffff", 2.4, 5.6, 5.6, 5.6)])),
+    ), shapes=[
+        _canton("#0d5eaf", 11.2, 11.2),
+        _cross("#ffffff", 2.4, 5.6, 5.6, 5.6)
+    ])),
     ("HR", "Croacia", _flag("h", ("#ff0000", "#ffffff", "#171796"), shapes=[
-        _rect("#ff0000", 12.5, 6.5, 5, 6.5), _rect("#ffffff", 12.5, 8.1, 2.5, 1.6),
+        _rect("#ff0000", 12.5, 6.5, 5, 6.5),
+        _rect("#ffffff", 12.5, 8.1, 2.5, 1.6),
         _rect("#ffffff", 15, 11.3, 2.5, 1.6)])),
     ("RS", "Serbia", _flag("h", ("#c6363c", "#0c4076", "#ffffff"), shapes=[
         _rect("#c6363c", 6, 6, 4.5, 6.5)])),
     ("PL", "Polonia", _flag("h", ("#ffffff", "#dc143c"))),
     ("UA", "Ucrania", _flag("h", ("#0057b7", "#ffd700"))),
-    ("CH", "Suiza", _flag("h", ("#d52b1e",), shapes=[_cross("#ffffff", 4.6, 15, 10, 6.5)])),
+    ("CH", "Suiza", _flag(
+        "h", ("#d52b1e",), shapes=[_cross("#ffffff", 4.6, 15, 10, 6.5)]
+    )),
     ("AT", "Austria", _flag("h", ("#ed2939", "#ffffff", "#ed2939"))),
-    ("CZ", "Chequia", _flag("h", ("#ffffff", "#d7141a"), shapes=[_poly("#11457e", "0,0 14,10 0,20")])),
-    ("DK", "Dinamarca", _flag("h", ("#c8102e",), shapes=[_cross("#ffffff", 3, 10, 10)])),
-    ("SE", "Suecia", _flag("h", ("#006aa7",), shapes=[_cross("#fecc00", 3.6, 10, 10)])),
+    ("CZ", "Chequia", _flag(
+        "h", ("#ffffff", "#d7141a"),
+        shapes=[_poly("#11457e", "0,0 14,10 0,20")]
+    )),
+    ("DK", "Dinamarca", _flag(
+        "h", ("#c8102e",), shapes=[_cross("#ffffff", 3, 10, 10)]
+    )),
+    ("SE", "Suecia", _flag(
+        "h", ("#006aa7",), shapes=[_cross("#fecc00", 3.6, 10, 10)]
+    )),
     ("NO", "Noruega", _flag("h", ("#ba0c2f",), shapes=[
         _cross("#ffffff", 5, 10, 10), _cross("#00205b", 2.4, 10, 10)])),
-    ("FI", "Finlandia", _flag("h", ("#ffffff",), shapes=[_cross("#003580", 4.4, 10, 10)])),
-    ("MA", "Marruecos", _flag("h", ("#c1272d",), shapes=[_star("#006233", 15, 10.4, 5)])),
-    ("EG", "Egipto", _flag("h", ("#ce1126", "#ffffff", "#000000"), shapes=[_disc("#c09300", 15, 10, 1.7)])),
+    ("FI", "Finlandia", _flag(
+        "h", ("#ffffff",), shapes=[_cross("#003580", 4.4, 10, 10)]
+    )),
+    ("MA", "Marruecos", _flag(
+        "h", ("#c1272d",), shapes=[_star("#006233", 15, 10.4, 5)]
+    )),
+    ("EG", "Egipto", _flag(
+        "h", ("#ce1126", "#ffffff", "#000000"),
+        shapes=[_disc("#c09300", 15, 10, 1.7)]
+    )),
     ("DZ", "Argelia", _flag("v", ("#006233", "#ffffff"), shapes=[
-        _crescent("#d21034", "#ffffff", 20.5, 10, 4.6), _star("#d21034", 23.5, 10, 2)])),
+        _crescent("#d21034", "#ffffff", 20.5, 10, 4.6),
+        _star("#d21034", 23.5, 10, 2)
+    ])),
     ("TN", "Túnez", _flag("h", ("#e70013",), shapes=[
-        _disc("#ffffff", 15, 10, 6), _crescent("#e70013", "#ffffff", 14.2, 10, 4),
+        _disc("#ffffff", 15, 10, 6),
+        _crescent("#e70013", "#ffffff", 14.2, 10, 4),
         _star("#e70013", 16.4, 10, 1.9)])),
-    ("SN", "Senegal", _flag("v", ("#00853f", "#fdef42", "#e31b23"), shapes=[_star("#00853f", 15, 10.4, 3.2)])),
-    ("GH", "Ghana", _flag("h", ("#ce1126", "#fcd116", "#006b3f"), shapes=[_star("#000000", 15, 10.2, 3.2)])),
-    ("CM", "Camerún", _flag("v", ("#007a5e", "#ce1126", "#fcd116"), shapes=[_star("#fcd116", 15, 10.4, 3.2)])),
+    ("SN", "Senegal", _flag(
+        "v", ("#00853f", "#fdef42", "#e31b23"),
+        shapes=[_star("#00853f", 15, 10.4, 3.2)]
+    )),
+    ("GH", "Ghana", _flag(
+        "h", ("#ce1126", "#fcd116", "#006b3f"),
+        shapes=[_star("#000000", 15, 10.2, 3.2)]
+    )),
+    ("CM", "Camerún", _flag(
+        "v", ("#007a5e", "#ce1126", "#fcd116"),
+        shapes=[_star("#fcd116", 15, 10.4, 3.2)]
+    )),
     ("CI", "Costa de Marfil", _flag("v", ("#f77f00", "#ffffff", "#009e60"))),
-    ("ZA", "Sudáfrica", _flag("h", ("#de3831", "#de3831", "#002395", "#002395"), shapes=[
-        _poly("#ffffff", "0,0 14,10 0,20"), _rect("#007a4d", 9, 8.4, 21, 3.2),
-        _poly("#007a4d", "0,1.8 11,10 0,18.2"), _poly("#000000", "0,5.5 6,10 0,14.5")])),
+    ("ZA", "Sudáfrica", _flag(
+        "h", ("#de3831", "#de3831", "#002395", "#002395"), shapes=[
+            _poly("#ffffff", "0,0 14,10 0,20"),
+            _rect("#007a4d", 9, 8.4, 21, 3.2),
+            _poly("#007a4d", "0,1.8 11,10 0,18.2"),
+            _poly("#000000", "0,5.5 6,10 0,14.5")
+        ]
+    )),
+    ("KE", "Kenia", _flag("h", ("#000000", "#bb0000", "#006600"))),
+    ("TZ", "Tanzania", _flag("h", ("#1eb53a",), shapes=[
+        _poly("#00a3dd", "30,0 30,20 0,20"),
+        _poly("#000000", "0,17 0,20 4,20 30,3 30,0 26,0")
+    ])),
+    ("RW", "Ruanda", _flag("h", ("#00a1de", "#00a1de", "#fad201", "#20603d"))),
+    ("CD", "R. D. del Congo", _flag("h", ("#007fff",), shapes=[
+        _poly("#ce1021", "0,18 0,20 3,20 30,2 30,0 27,0"),
+        _star("#f7d618", 5, 4.5, 2.6)
+    ])),
+    ("ML", "Mali", _flag("v", ("#14b53a", "#fcd116", "#ce1126"))),
+    ("GN", "Guinea", _flag("v", ("#ce1126", "#fcd116", "#009460"))),
+    ("HN", "Honduras", _flag("h", ("#0073cf", "#ffffff", "#0073cf"))),
+    ("GT", "Guatemala", _flag("v", ("#4997d0", "#ffffff", "#4997d0"))),
+    ("PA", "Panamá", _flag("h", ("#ffffff",), shapes=[
+        _rect("#d21034", 15, 0, 15, 10), _rect("#005293", 0, 10, 15, 10),
+        _star("#005293", 7.5, 5, 2.6), _star("#d21034", 22.5, 15, 2.6)
+    ])),
+    ("JM", "Jamaica", _flag("h", ("#000000",), shapes=[
+        _poly("#009b3a", "0,0 30,0 15,10"),
+        _poly("#009b3a", "0,20 30,20 15,10"),
+        {"t": "saltire", "color": "#fed100", "width": 3}
+    ])),
+    ("DO", "Rep. Dominicana", _flag("h", ("#002d62",), shapes=[
+        _rect("#ce1126", 15, 0, 15, 10), _rect("#ce1126", 0, 10, 15, 10),
+        _cross("#ffffff", 3)
+    ])),
+    ("AE", "Emiratos Árabes", _flag(
+        "h", ("#00732f", "#ffffff", "#000000"),
+        shapes=[_rect("#ff0000", 0, 0, 8, 20)]
+    )),
+    ("NZ", "Nueva Zelanda", _flag("h", ("#00247d",), shapes=[
+        {"t": "jack", "w": 15, "h": 10}, _star("#cc142b", 22, 4, 1.5),
+        _star("#cc142b", 26, 9, 1.5), _star("#cc142b", 22, 16, 1.5),
+        _star("#cc142b", 18, 10.5, 1.5)
+    ])),
 )
 
 COUNTRY_CODES = tuple(code for code, _, _ in COUNTRIES)
 
-CREST_SHAPES = ("classic", "round", "french", "modern")
-CREST_PATTERNS = tuple(range(8))
-CREST_EMBLEMS = ("initials", "star", "ball", "sun", "crown", "none")
-CREST_COLOR_COUNT = 12
+COUNTRY_NAME = {code: name for code, name, _ in COUNTRIES}
+
+# Continente de cada país
+COUNTRY_CONTINENT = {}
+
+for _continent, _codes in (
+    ("sudamerica", "AR UY CL PY BO PE CO VE EC BR"),
+    ("norteamerica", "MX CR HN GT PA JM DO US CA"),
+    ("europa", "ES IT FR DE NL PT BE IE ENG SCO WAL RU GR HR RS PL UA CH "
+               "AT CZ DK SE NO FI TR"),
+    ("africa", "NG MA EG DZ TN SN GH CM CI ZA KE TZ RW CD ML GN"),
+    ("asia", "JP CN KR SA QA IR IN AE"),
+    ("oceania", "AU NZ")
+):
+    for _code in _codes.split():
+        COUNTRY_CONTINENT[_code] = _continent
+
+# Región de cara (faceSpec) por continente: Oceanía no sesga nada
+COUNTRY_FACE_REGION = {
+    "sudamerica": "sudamerica", "norteamerica": "norteamerica",
+    "europa": "europa", "africa": "africa", "asia": "asia"
+}
+
+# Nombres rioplatenses: este porcentaje juega con el país del club, el
+# resto sale de otros países del mismo continente
+HOME_COUNTRY_SHARE = 60
+
+
+def country_hash(*parts):
+    """Hash estable (crc32) para elegir sin tocar ningún rng."""
+
+    return zlib.crc32("|".join(str(p) for p in parts).encode("utf-8"))
+
+
+def guess_country(name, region=None, home="AR"):
+    """Nacionalidad determinista de un jugador a partir de su nombre.
+
+    Apellido de un pozo regional: uno de los países de ese apellido.
+    Nombre rioplatense: 60% el país del club (home) y 40% otro país del
+    mismo continente. Función pura: no usa rng ni estado."""
+
+    if home not in COUNTRY_CODES:
+        home = "AR"
+
+    last = str(name).split(" ")[-1]
+    options = SURNAME_COUNTRIES.get(last)
+
+    if options:
+        return options[country_hash("country", name) % len(options)]
+
+    roll = country_hash("country", name) % 100
+
+    if roll < HOME_COUNTRY_SHARE:
+        return home
+
+    continent = COUNTRY_CONTINENT.get(home)
+    others = [
+        code for code, _, _ in COUNTRIES
+        if code != home and COUNTRY_CONTINENT.get(code) == continent
+    ]
+
+    if not others:
+        return home
+
+    return others[country_hash("country2", name) % len(others)]
+
+
+def country_fields(code):
+    """Lo que muestran las vistas: país, nombre y región de cara."""
+
+    return {
+        "country": code,
+        "country_name": COUNTRY_NAME.get(code),
+        "country_region": COUNTRY_FACE_REGION.get(
+            COUNTRY_CONTINENT.get(code)
+        )
+    }
+
+
+CREST_SHAPES = (
+    "classic", "round", "french", "modern",
+    "badge", "oval", "hexagon", "banner", "iberian", "diamond"
+)
+CREST_PATTERNS = tuple(range(35))
+CREST_EMBLEMS = (
+    "initials", "star", "ball", "sun", "crown", "none",
+    "tower", "anchor", "bolt", "wings", "tree", "mountain",
+    "shieldcross", "laurel", "ship", "bull", "flame", "wave",
+    "eagle", "horse", "lion", "key", "trophy", "heart", "compass",
+    "gate", "hammer", "swords"
+)
+CREST_COLOR_COUNT = 24
+CREST_MAX_STARS = 5
+CREST_RIBBONS = ("none", "straight", "curved", "top", "scroll")
+CREST_WREATHS = ("none", "laurel", "fern", "palm", "wheat", "oak")
+CREST_NAME_TEXTS = (
+    "none", "diag_up", "diag_down", "arc_top", "arc_bottom", "horizontal"
+)
+CREST_TOPPERS = (
+    "none", "crown", "star", "ball", "laurel_crown", "three_stars"
+)
+CREST_BORDERS = ("single", "double", "thick", "gold", "dashed", "none")
+CREST_WREATH_DEFAULT_COLOR = 15
+CREST_TEXT_MAX = 12
+CREST_YEAR_MIN = 1850
+CREST_YEAR_MAX = 2026
 
 CLUB_NAME_MAX = 30
 CLUB_SHORT_MAX = 3
 CLUB_NICKNAME_MAX = 24
 CLUB_STADIUM_MAX = 30
+
+# V40: camisetas (titular y alternativa). Los colores son índices de la
+# paleta del escudo.
+KIT_PATTERNS = ("liso", "rayas", "franja", "banda", "mitades")
 
 
 def default_club_identity():
@@ -785,10 +1129,156 @@ def clean_crest(crest):
     ):
         return None
 
-    return {
+    clean = {
         "shape": shape, "pattern": pattern, "primary": primary,
         "secondary": secondary, "emblem": emblem
     }
+
+    # Claves opcionales (los escudos viejos no las tienen)
+    if "tertiary" in crest and crest["tertiary"] is not None:
+        tertiary = crest["tertiary"]
+
+        if (
+            not _is_int(tertiary)
+            or not 0 <= tertiary < CREST_COLOR_COUNT
+            or tertiary in (primary, secondary)
+        ):
+            return None
+
+        clean["tertiary"] = tertiary
+
+    if "stars" in crest:
+        stars = crest["stars"]
+
+        if not _is_int(stars) or not 0 <= stars <= CREST_MAX_STARS:
+            return None
+
+        if stars:
+            clean["stars"] = stars
+
+    if "ribbon" in crest:
+
+        if not isinstance(crest["ribbon"], bool):
+            return None
+
+        if crest["ribbon"]:
+            clean["ribbon"] = True
+
+    return _clean_crest_extras(crest, clean)
+
+
+def clean_kit_side(side):
+    """Una camiseta {"pattern", "c1", "c2"} normalizada, o None."""
+
+    if not isinstance(side, dict):
+        return None
+
+    pattern = side.get("pattern")
+    c1 = side.get("c1")
+    c2 = side.get("c2")
+
+    if (
+        not isinstance(pattern, str) or pattern not in KIT_PATTERNS
+        or not _is_int(c1) or not 0 <= c1 < CREST_COLOR_COUNT
+        or not _is_int(c2) or not 0 <= c2 < CREST_COLOR_COUNT
+        or c1 == c2
+    ):
+        return None
+
+    return {"pattern": pattern, "c1": c1, "c2": c2}
+
+
+def clean_kit(kit):
+    """Las dos camisetas del club normalizadas, o None si no son válidas
+    (los guardados viejos no las tienen)."""
+
+    if not isinstance(kit, dict):
+        return None
+
+    home = clean_kit_side(kit.get("home"))
+    away = clean_kit_side(kit.get("away"))
+
+    if home is None or away is None:
+        return None
+
+    return {"home": home, "away": away}
+
+
+def _clean_crest_text(value):
+    """Texto del escudo: letras, números y espacios, hasta 12."""
+
+    if not isinstance(value, str):
+        return None
+
+    kept = "".join(c for c in value if c.isalnum() or c == " ")
+
+    return " ".join(kept.split())[:CREST_TEXT_MAX].strip()
+
+
+def _clean_crest_extras(crest, clean):
+    """Claves opcionales de decoración (V16). None si alguna es inválida."""
+
+    choices = (
+        ("ribbon_style", CREST_RIBBONS, "none"),
+        ("wreath", CREST_WREATHS, "none"),
+        ("name_text", CREST_NAME_TEXTS, "none"),
+        ("topper", CREST_TOPPERS, "none"),
+        ("border", CREST_BORDERS, "single")
+    )
+
+    for key, allowed, default in choices:
+        if key not in crest:
+            continue
+
+        value = crest[key]
+
+        if not isinstance(value, str) or value not in allowed:
+            return None
+
+        if value != default:
+            clean[key] = value
+
+    style = clean.pop("ribbon_style", None)
+
+    if "ribbon_style" in crest:
+        # El estilo manda sobre el viejo booleano
+        clean.pop("ribbon", None)
+
+        if style == "straight":
+            clean["ribbon"] = True
+        elif style:
+            clean["ribbon_style"] = style
+
+    if "wreath_color" in crest:
+        color = crest["wreath_color"]
+
+        if not _is_int(color) or not 0 <= color < CREST_COLOR_COUNT:
+            return None
+
+        if color != CREST_WREATH_DEFAULT_COLOR:
+            clean["wreath_color"] = color
+
+    if "text" in crest and crest["text"] is not None:
+        text = _clean_crest_text(crest["text"])
+
+        if text is None:
+            return None
+
+        if text:
+            clean["text"] = text
+
+    if "year" in crest and crest["year"] is not None:
+        year = crest["year"]
+
+        if (
+            not _is_int(year)
+            or not CREST_YEAR_MIN <= year <= CREST_YEAR_MAX
+        ):
+            return None
+
+        clean["year"] = year
+
+    return clean
 
 
 def clean_club_text(value, limit):
@@ -829,7 +1319,13 @@ def xp_needed(level):
 
 
 def train_cost(level):
-    return round(10 * 1.07 ** (level - 1))
+    # Exponencial hasta el nivel 100; de ahí en más sigue lineal con la
+    # pendiente del 100 para que 101-200 no explote la economía.
+    if level <= NATURAL_MAX_LEVEL:
+        return round(10 * 1.07 ** (level - 1))
+
+    top = 10 * 1.07 ** (NATURAL_MAX_LEVEL - 1)
+    return round(top * (1 + 0.07 * (level - NATURAL_MAX_LEVEL)))
 
 
 def train_xp(level):
@@ -899,7 +1395,7 @@ def level_cap_for(talent, start_level):
         int(start_level * LEVEL_CAP_MULT[key] + 0.5)
     )
 
-    return min(MAX_LEVEL, max(start_level, base + bonus))
+    return min(NATURAL_MAX_LEVEL, max(start_level, base + bonus))
 
 
 def rarity_name(key):
@@ -919,7 +1415,8 @@ def income_interval(level, shop_level=0, starter=True):
         INCOME_INTERVAL_BASE - INCOME_INTERVAL_STEP * (level - 1)
     )
     slowdown = 1 if starter else INCOME_BENCH_SLOWDOWN
-    return base * shop_multiplier(shop_level) * slowdown
+    cycle = min(INCOME_INTERVAL_MAX, base * slowdown)
+    return cycle * shop_multiplier(shop_level)
 
 
 def income_payout(level, talent):
@@ -1108,6 +1605,53 @@ def new_team_record(team_id, name, is_player, strength=None,
     }
 
 
+# ESTADO DE FORMA
+FORM_FACTOR = {"good": 1.08, "medium": 1.0, "bad": 0.92}
+FORM_NAMES = {
+    "good": "En forma", "medium": "Normal", "bad": "Mal momento"
+}
+FORM_LOSE_CHANCE = 0.20
+FORM_RECOVER_CHANCE = 0.35
+FORM_BAD_TO_MEDIUM = 0.30
+MOTIVATE_PER_MATCH = 2
+
+# Entrenamiento especial: uno de 24 años o menos que llegó a su techo
+# deja de jugar unos partidos y vuelve con el techo más alto. El costo es
+# 15 veces lo que sale un entrenamiento común (que ya trae el descuento
+# del predio): con el techo recién alcanzado equivale a unos 15
+# entrenamientos, una inversión fuerte pero sin ser prohibitiva.
+SPECIAL_TRAINING_MAX_AGE = 24
+SPECIAL_TRAINING_MATCHES = 5
+SPECIAL_TRAINING_CAP_MIN = 3
+SPECIAL_TRAINING_CAP_MAX = 15
+SPECIAL_TRAINING_COST_MULT = 15
+# Rendimiento: peso de la temporada actual y de la anterior
+PERFORMANCE_CURRENT_WEIGHT = 0.6
+PERFORMANCE_LAST_WEIGHT = 0.4
+# Goles por partido que se consideran "excelentes" según la posición
+PERFORMANCE_GOALS_REF = {"DEL": 0.6, "MED": 0.3}
+PERFORMANCE_FORM_BONUS = 0.1
+
+
+def player_form(player):
+    form = player.get("form")
+    return form if form in FORM_FACTOR else "medium"
+
+
+def performance_label(score):
+    if score >= 0.75:
+        return "Excelente"
+    if score >= 0.5:
+        return "Bueno"
+    if score >= 0.3:
+        return "Regular"
+    return "Flojo"
+
+
+def in_special_training(player):
+    return player.get("special_training", 0) > 0
+
+
 def private_rng(*parts):
     """Generador propio y determinista para lo que no puede tocar el rng
     del juego. No usa hash(): cambia entre procesos."""
@@ -1115,6 +1659,399 @@ def private_rng(*parts):
     key = "|".join(str(part) for part in parts)
 
     return random.Random(zlib.crc32(key.encode("utf-8")))
+
+
+# ==== V41: puestos secundarios, química y DT leyenda ====
+
+def secondary_position(player):
+    """Puesto secundario de un jugador (o None): sale de un hash del
+    nombre y el id, solo en una línea vecina y nunca el arco."""
+
+    options = SECONDARY_OPTIONS.get(player.get("position"))
+
+    if not options:
+        return None
+
+    key = zlib.crc32(
+        f"pos2|{player.get('name')}|{player.get('id')}".encode("utf-8")
+    )
+
+    if key % 100 >= SECONDARY_SHARE:
+        return None
+
+    return options[(key // 100) % len(options)]
+
+
+def slot_position(player):
+    """Línea en la que juega hoy: su puesto, o el secundario si lo
+    pusieron ahí (clave opcional played_as)."""
+
+    played = player.get("played_as")
+
+    if played in POSITIONS and played != "ARQ":
+        return played
+
+    return player["position"]
+
+
+def chemistry(starters, season):
+    """Química del once (0 a CHEMISTRY_CAP): temporadas juntos en el
+    club (hasta 4 de promedio) y compatriotas a partir de 4 del mismo
+    país. Función pura de los titulares que le pasan."""
+
+    if CHEMISTRY_CAP <= 0 or not starters:
+        return 0.0
+
+    tenure = 0
+    countries = {}
+
+    for player in starters:
+
+        joined = player.get("joined_season")
+
+        if not isinstance(joined, int) or isinstance(joined, bool):
+            joined = season
+
+        tenure += min(CHEMISTRY_SEASON_MAX, max(0, season - joined))
+
+        code = player.get("country")
+
+        if isinstance(code, str):
+            countries[code] = countries.get(code, 0) + 1
+
+    group = max(countries.values()) if countries else 0
+
+    value = (
+        CHEMISTRY_SEASON_STEP * tenure / len(starters)
+        + CHEMISTRY_GROUP_STEP * max(0, group - CHEMISTRY_GROUP_FREE)
+    )
+
+    return min(CHEMISTRY_CAP, value)
+
+
+def clean_legend_coach(saved):
+    """DT leyenda guardado: lo inválido se descarta (opcional)."""
+
+    if not isinstance(saved, dict):
+        return None
+
+    name = saved.get("name")
+    position = saved.get("position")
+    season = saved.get("season")
+
+    if (
+        not isinstance(name, str) or not name or len(name) > 60
+        or position not in POSITIONS
+        or not isinstance(season, int) or isinstance(season, bool)
+        or season < 0
+    ):
+        return None
+
+    coach = {"name": name, "position": position, "season": season}
+
+    if isinstance(saved.get("country"), str):
+        coach["country"] = saved["country"]
+
+    return coach
+
+
+# ---- V34: jugadas del visor (centros, córners, faltas, contras...) ----
+
+PLAY_WEIGHTS_GOAL = {
+    "DEL": (("banda", 3), ("filtrado", 2), ("contra", 2), ("gambeta", 1.5),
+            ("corner", 1)),
+    "MED": (("distancia", 3), ("falta", 2), ("filtrado", 1), ("gambeta", 1)),
+    "DEF": (("corner", 4), ("falta", 0.5))
+}
+PLAY_WEIGHTS_EVENT = {
+    "chance": (("distancia", 3), ("banda", 2.5), ("filtrado", 2),
+               ("gambeta", 1.5), ("contra", 1.5), ("falta", 1)),
+    "post": (("distancia", 3), ("falta", 1.5), ("gambeta", 1),
+             ("filtrado", 1), ("contra", 1), ("banda", 1)),
+    "save": (("atajada", 2.5), ("distancia", 2.5), ("filtrado", 1.5),
+             ("contra", 1.5), ("banda", 1.5), ("falta", 1), ("gambeta", 1))
+}
+PLAY_WEIGHTS_FILL = (
+    ("tiki", 3), ("banda", 3), ("contra", 1.5), ("filtrado", 1.5),
+    ("distancia", 1), ("gambeta", 1.5), ("falta", 1), ("saque_arco", 1),
+    ("saque_lateral", 1), ("despeje", 1)
+)
+PLAY_FILL_OUTCOMES = {
+    "tiki": (("keep", 3), ("clear", 1)),
+    "banda": (("clear", 4), ("keep", 1), ("wide", 1)),
+    "contra": (("clear", 3), ("wide", 2), ("keep", 1)),
+    "filtrado": (("clear", 3), ("wide", 1), ("keep", 1)),
+    "distancia": (("wide", 4), ("clear", 2)),
+    "gambeta": (("keep", 2), ("clear", 2)),
+    "falta": (("keep", 2), ("clear", 2)),
+    "saque_arco": (("keep", 2), ("clear", 2)),
+    "saque_lateral": (("keep", 1),),
+    "despeje": (("clear", 1),)
+}
+PLAY_CORNER_OUTCOMES = (("clear", 5), ("keep", 2), ("wide", 2))
+PLAY_SPAN = {"corner": 6, "falta": 6, "contra": 5, "banda": 5, "tiki": 5}
+PLAY_SPAN_DEFAULT = 4
+PLAY_ROLES = {
+    # tipo: (posiciones del protagonista, posiciones de apoyo)
+    "banda": (("DEL", "MED"), ("MED", "DEL", "DEF")),
+    "corner": (("DEL", "DEF"), ("MED", "DEL")),
+    "falta": (("MED", "DEL"), ("DEL", "MED")),
+    "contra": (("DEL", "MED"), ("MED", "DEF")),
+    "filtrado": (("DEL", "MED"), ("MED", "DEF")),
+    "distancia": (("MED", "DEL"), ("MED", "DEL")),
+    "gambeta": (("DEL", "MED"), ("MED", "DEL")),
+    "tiki": (("MED", "DEL"), ("DEF", "MED")),
+    "saque_arco": (("DEL", "MED"), ("DEF", "MED")),
+    "saque_lateral": (("DEF", "MED"), ("MED", "DEL")),
+    "despeje": (("MED", "DEL"), ("DEF", "MED")),
+    "atajada": (("DEL", "MED"), ("MED", "DEL"))
+}
+PLAY_GOAL_TEXTS = {
+    "banda": "De cabeza, tras el centro.",
+    "corner": "De cabeza, tras el córner.",
+    "falta": "De tiro libre.",
+    "contra": "Tras una contra fulminante.",
+    "filtrado": "Tras un pase filtrado.",
+    "distancia": "Golazo de media distancia.",
+    "gambeta": "Tras una gran gambeta."
+}
+PLAY_RIVAL_SHIRTS = {
+    "DEF": (2, 3, 4, 5), "MED": (6, 7, 8, 9), "DEL": (10, 11)
+}
+PLAY_MAX_TEXTS = 6
+
+
+def timeline_plays(events, phases, lineup, mine_side, club_names, rng):
+    """Las jugadas del visor: una por cada evento (centro, córner, falta,
+    contra...) y de relleno entre medio, sin pisarse. Usa solo `rng`."""
+
+    by_pos = {"ARQ": [], "DEF": [], "MED": [], "DEL": []}
+    names = {}
+
+    for player in lineup:
+        by_pos.setdefault(player["position"], []).append(player["id"])
+        names[player["id"]] = player["name"]
+
+    position_of = {
+        p["id"]: p["position"] for p in lineup
+    }
+
+    def weighted(options):
+        return rng.choices(
+            [o[0] for o in options], [o[1] for o in options]
+        )[0]
+
+    def pool(side, positions):
+        if side == mine_side and lineup:
+            found = [i for pos in positions for i in by_pos.get(pos, [])]
+            return found or [p["id"] for p in lineup if p["position"] != "ARQ"]
+
+        return [s for pos in positions for s in PLAY_RIVAL_SHIRTS[pos]]
+
+    def actors(side, kind, first=None):
+        mains, helpers = PLAY_ROLES[kind]
+        picked = [first] if first is not None else [
+            rng.choice(pool(side, mains))
+        ]
+
+        count = 2 if kind != "tiki" else 3
+
+        if kind == "gambeta":
+            count = 1
+
+        for _ in range(8):
+
+            if len(picked) >= count:
+                break
+
+            candidate = rng.choice(pool(side, helpers))
+
+            if candidate not in picked:
+                picked.append(candidate)
+
+        return picked
+
+    def phase_side(minute):
+        side = phases[0]["side"] if phases else "home"
+
+        for phase in phases:
+
+            if phase["m"] <= minute:
+                side = phase["side"]
+
+        return side
+
+    plays = []
+    texts = [0]
+    state = {"cursor": 0, "last": None}
+
+    def add(start, end, side, kind, outcome, event=None, who=None,
+            text=None):
+
+        entry = {
+            "m": start, "end": end, "side": side, "type": kind,
+            "outcome": outcome, "event": event, "actors": who or []
+        }
+
+        if text:
+            entry["text"] = text
+
+        plays.append(entry)
+        state["cursor"] = end
+        state["last"] = kind
+
+    def filler_text(side, kind, outcome, who):
+
+        if texts[0] >= PLAY_MAX_TEXTS or rng.random() > 0.7:
+            return None
+
+        club = club_names[side]
+        helper = who[1] if len(who) > 1 else who[0]
+        name = names.get(helper) if side == mine_side else None
+        name = name or club
+
+        if kind == "banda":
+            return {
+                "clear": "Centro de %s, despeja la defensa." % name,
+                "keep": "Centro de %s y el arquero la bloquea." % name,
+                "wide": "Centro de %s, nadie llega y se va larga." % name
+            }[outcome]
+
+        if kind == "falta":
+            fouled = names.get(who[-1]) if side == mine_side else None
+
+            if fouled:
+                return "Falta sobre %s: tiro libre peligroso." % fouled
+
+            return "Falta a favor de %s: tiro libre peligroso." % club
+
+        if kind == "contra":
+            return "Contra rápida de %s." % club
+
+        if kind == "filtrado" and outcome == "clear":
+            return "Pase filtrado de %s, pero cierra la defensa." % name
+
+        return None
+
+    def fill(start, end):
+
+        if end - start < 2:
+            return
+
+        count = max(1, round((end - start) / 4.5))
+        count = min(count, (end - start) // 2)
+        size, extra = divmod(end - start, count)
+        cursor = start
+
+        for index in range(count):
+
+            length = size + (1 if index < extra else 0)
+            side = phase_side(cursor)
+            options = [
+                o for o in PLAY_WEIGHTS_FILL if o[0] != state["last"]
+            ]
+
+            if cursor <= 1 or cursor == 45:
+                kind = "tiki"
+            else:
+                kind = weighted(options)
+
+            outcome = weighted(PLAY_FILL_OUTCOMES[kind])
+            who = actors(side, kind)
+            text = filler_text(side, kind, outcome, who)
+
+            if text:
+                texts[0] += 1
+
+            add(cursor, cursor + length, side, kind, outcome, None, who,
+                text)
+            cursor += length
+
+    def fill_to(limit):
+
+        if state["cursor"] < 45 < limit:
+            fill(state["cursor"], 45)
+            state["cursor"] = max(state["cursor"], 45)
+
+        fill(state["cursor"], limit)
+
+    def choose_goal(event, side):
+
+        scorer = event.get("scorer_id")
+        first = None
+        position = None
+
+        if side == mine_side and scorer in position_of:
+            first = scorer
+            position = position_of[scorer]
+        else:
+            position = rng.choices(
+                ("DEL", "MED", "DEF"), (0.5, 0.35, 0.15)
+            )[0]
+
+            if side != mine_side:
+                first = rng.choice(PLAY_RIVAL_SHIRTS[position])
+
+        if position not in PLAY_WEIGHTS_GOAL:
+            position = "MED"
+
+        kind = weighted(PLAY_WEIGHTS_GOAL[position])
+
+        return kind, first
+
+    for index, event in enumerate(events):
+
+        kind = event.get("kind")
+        side = event.get("side")
+
+        if kind in ("kickoff", "halftime", "fulltime") or side is None:
+            continue
+
+        minute = event["minute"]
+        attack = side
+
+        if kind in ("save", "yellow"):
+            attack = "away" if side == "home" else "home"
+
+        first = None
+
+        if kind == "goal":
+            play, first = choose_goal(event, attack)
+            outcome = "goal"
+        elif kind == "corner":
+            play, outcome = "corner", weighted(PLAY_CORNER_OUTCOMES)
+        elif kind == "yellow":
+            play, outcome = "falta", "card"
+        else:
+            play = weighted(PLAY_WEIGHTS_EVENT[kind])
+            outcome = {"chance": "wide"}.get(kind, kind)
+
+            if attack == mine_side:
+                for pid, name in names.items():
+                    if name in event.get("text", ""):
+                        first = pid
+
+        who = actors(attack, play, first)
+
+        span = PLAY_SPAN.get(play, PLAY_SPAN_DEFAULT)
+        wanted = max(state["cursor"], minute - span)
+
+        if minute > 45:
+            wanted = max(wanted, 45)
+
+        fill_to(wanted)
+
+        if minute > 45:
+            state["cursor"] = max(state["cursor"], 45)
+
+        text = PLAY_GOAL_TEXTS.get(play) if kind == "goal" else None
+
+        add(state["cursor"], minute, attack, play, outcome, index, who,
+            text)
+
+    fill_to(90)
+
+    return plays
 
 
 def scout_count_odds(office_level):
@@ -1204,6 +2141,103 @@ def new_auto_summary():
 
 def new_stats():
     return {key: 0 for key in STAT_KEYS}
+
+
+def new_records():
+    return {
+        "biggest_win": None, "worst_loss": None, "top_score_match": None,
+        "best_streak": 0, "streak": 0
+    }
+
+
+def clean_match_record(saved):
+    """Un partido récord {"season", "competition", "rival", "mine",
+    "theirs", "home"} o None si el guardado trae cualquier cosa."""
+
+    if not isinstance(saved, dict):
+        return None
+
+    season = saved.get("season")
+    mine = saved.get("mine")
+    theirs = saved.get("theirs")
+    rival = saved.get("rival")
+    competition = saved.get("competition")
+
+    if (
+        not _is_int(season) or season < 1
+        or not _is_int(mine) or mine < 0
+        or not _is_int(theirs) or theirs < 0
+        or not isinstance(rival, str)
+        or not isinstance(competition, str)
+        or not isinstance(saved.get("home"), bool)
+    ):
+        return None
+
+    return {
+        "season": season, "competition": competition[:40],
+        "rival": rival[:CLUB_NAME_MAX], "mine": mine, "theirs": theirs,
+        "home": saved["home"]
+    }
+
+
+def clean_records(saved):
+    """Récords del club: lo inválido vuelve a cero (los guardados viejos
+    no los tienen)."""
+
+    records = new_records()
+
+    if not isinstance(saved, dict):
+        return records
+
+    for key in ("biggest_win", "worst_loss", "top_score_match"):
+        records[key] = clean_match_record(saved.get(key))
+
+    for key in ("best_streak", "streak"):
+        value = saved.get(key)
+
+        if _is_int(value) and value >= 0:
+            records[key] = value
+
+    records["best_streak"] = max(records["best_streak"], records["streak"])
+
+    return records
+
+
+def clean_history(saved):
+    """Filas de temporadas cerradas: lo inválido se descarta, tope 60."""
+
+    rows = []
+
+    if not isinstance(saved, list):
+        return rows
+
+    numbers = ("season", "era", "division", "position", "points", "gf", "ga")
+
+    for row in saved:
+
+        if (
+            not isinstance(row, dict)
+            or not all(_is_int(row.get(k)) and row[k] >= 0 for k in numbers)
+            or row["season"] < 1
+            or row["division"] not in DIVISION_NAMES
+        ):
+            continue
+
+        clean = {k: row[k] for k in numbers}
+        name = row.get("scorer")
+        goals = row.get("scorer_goals")
+
+        clean["scorer"] = (
+            name[:CLUB_NAME_MAX] if isinstance(name, str) else None
+        )
+        clean["scorer_goals"] = goals if _is_int(goals) and goals >= 0 else 0
+
+        for key in ("league", "cup", "confines"):
+            clean[key] = row.get(key) is True
+
+        rows.append(clean)
+
+    return rows[-HISTORY_CAP:]
 
 
 def count_text(template, n):
@@ -1366,7 +2400,10 @@ def migrate_save(data):
     """Devuelve una copia del guardado llevada a SAVE_VERSION.
     No modifica el original."""
 
-    if not isinstance(data, dict) or data.get("version") not in (1, 2, 3, 4, 5, 6, 7, 8, 9):
+    if (
+        not isinstance(data, dict)
+        or data.get("version") not in (1, 2, 3, 4, 5, 6, 7, 8, 9)
+    ):
         raise ValueError("Versión de guardado no compatible.")
 
     data = copy.deepcopy(data)
@@ -1493,7 +2530,10 @@ def migrate_v5_to_v6(data):
 
     result = data.get("season_result")
 
-    if isinstance(result, dict) and isinstance(result.get("new_division"), int):
+    if (
+        isinstance(result, dict)
+        and isinstance(result.get("new_division"), int)
+    ):
         result["new_division"] += 3
 
     data["top_seasons"] = 0
@@ -1572,7 +2612,10 @@ def migrate_v5_to_v6(data):
     facilities = data.get("facilities")
     office = 0
 
-    if isinstance(facilities, dict) and isinstance(facilities.get("scouting"), int):
+    if (
+        isinstance(facilities, dict)
+        and isinstance(facilities.get("scouting"), int)
+    ):
         office = facilities["scouting"]
 
     if isinstance(missions, list):
@@ -1616,7 +2659,10 @@ def migrate_v5_to_v6(data):
 
     if isinstance(searches, list):
         for search in searches:
-            if isinstance(search, dict) and isinstance(search.get("offers"), list):
+            if (
+                isinstance(search, dict)
+                and isinstance(search.get("offers"), list)
+            ):
                 offers += search["offers"]
 
     for offer in offers:
@@ -1767,7 +2813,10 @@ def migrate_v7_to_v8(data):
     youths = list(data.get("academy") or [])
 
     for mission in data.get("scout_missions") or []:
-        if isinstance(mission, dict) and isinstance(mission.get("youth"), dict):
+        if (
+            isinstance(mission, dict)
+            and isinstance(mission.get("youth"), dict)
+        ):
             youths.append(mission["youth"])
 
     for youth in youths:
@@ -1889,6 +2938,12 @@ class Game:
             "stadium": 0, "players": 0, "auto": 0, "auto_matches": 0
         }
 
+        # PRÉSTAMOS
+        self.loans = []
+        self.next_loan_id = 1
+        self.loan_buffer = 0.0
+        self.loan_withheld = 0.0
+
         # AUTO-JUEGO
         self.auto = new_auto()
         self.auto_playing = False
@@ -1934,6 +2989,8 @@ class Game:
         self.bids = []
         self.next_bid_id = 1
         self.match_count = 0
+        self.motivations_used = 0
+        self.strength_glory_era = 0
         self.last_retired = []
 
         # METAS: contadores, objetivos, eventos, Confines y refundación
@@ -1947,11 +3004,20 @@ class Game:
         self.next_event_id = 1
         self.confines = None
         self.confines_ticket = False
+        self.rival_transfers = None
         self.gloria = 0
         self.glory_upgrades = {}
         self.era = 1
         self.era_start = {"season": 1, "trophies": 0, "hall": 0}
         self.era_top_seasons = 0
+
+        # V40: récords e historia del club
+        self.records = new_records()
+        self.history = []
+
+        # V41: capitán y DT leyenda
+        self.captain_id = None
+        self.legend_coach = None
 
         self.messages = []
         self.add_message("¡Arranca la historia del club en el potrero!")
@@ -1970,6 +3036,52 @@ class Game:
 
     def all_players(self):
         return self.players + self.bench
+
+    def home_country(self):
+        """País del club (los guardados viejos sin identidad: Argentina)."""
+
+        club = getattr(self, "club", None)
+
+        return (club or {}).get("country") or "AR"
+
+    def ensure_country(self, person, home=None):
+        """Nacionalidad del jugador (o juvenil/oferta/entrada del Salón).
+        Si no la tiene la deduce con guess_country y la deja guardada, así
+        no cambia más. No usa self.rng."""
+
+        code = person.get("country")
+
+        if code not in COUNTRY_CODES:
+            code = guess_country(
+                person["name"], person.get("region"),
+                home or self.home_country()
+            )
+            person["country"] = code
+
+        return code
+
+    def ensure_all_countries(self):
+        """Al cargar: todos los jugadores de un guardado viejo reciben
+        su nacionalidad (se guarda y queda fija)."""
+
+        groups = [self.players, self.bench, self.market, self.academy]
+        groups.append(self.hall_of_fame)
+
+        for search in self.searches:
+            groups.append(search["offers"])
+
+        for mission in self.missions:
+            groups.append(mission.get("waiting") or [])
+
+            if mission.get("youth") is not None:
+                groups.append([mission["youth"]])
+
+        for group in groups:
+            for person in group:
+                if isinstance(person, dict) and isinstance(
+                    person.get("name"), str
+                ):
+                    self.ensure_country(person)
 
     def find_player(self, player_id):
         for player in self.all_players():
@@ -2017,12 +3129,22 @@ class Game:
                 self.season, trait
             ))
 
-    def player_stats(self, player):
+            player["country"] = guess_country(
+                player["name"], None, self.home_country()
+            )
 
-        base = BASE_STATS[player["position"]]
-        weights = OVERALL_WEIGHTS[player["position"]]
+    def player_stats(self, player, as_position=None):
+
+        slot = as_position or slot_position(player)
+
+        base = BASE_STATS[slot]
+        weights = OVERALL_WEIGHTS[slot]
 
         factor = player["talent"] * (1 + STAT_GROWTH * (player["level"] - 1))
+
+        # Fuera de su puesto (juega en el secundario): -5%
+        if slot != player["position"]:
+            factor *= SECONDARY_STAT_FACTOR
 
         trait = player.get("trait")
 
@@ -2031,8 +3153,26 @@ class Game:
             factor *= self.effect_mult("knock", player["id"])
 
         # Después de los 31 se pierde un 3% por año (más tarde con Longevo)
-        if isinstance(player.get("age"), int):
+        eternal = player.get("eternal")
+
+        if isinstance(player.get("age"), int) and not eternal:
             factor *= age_factor(player["age"], trait)
+
+        # Leyenda: en el nivel máximo las tres estadísticas llegan a
+        # OVR_MAX en cualquier puesto (solo la edad y las molestias bajan)
+        if player["level"] >= MAX_LEVEL:
+            legend = factor / max(
+                1e-9,
+                player["talent"] * (1 + STAT_GROWTH * (player["level"] - 1))
+            )
+            value = min(OVR_MAX, int(OVR_MAX * legend))
+
+            return {
+                "ataque": value,
+                "defensa": value,
+                "fisico": value,
+                "overall": float(value)
+            }
 
         style = (1.0, 1.0, 1.0)
 
@@ -2050,9 +3190,9 @@ class Game:
         elif trait == "motor":
             raw_physical *= TRAIT_PHYSICAL_MULT
 
-        attack = int(raw_attack)
-        defense = int(raw_defense)
-        physical = int(raw_physical)
+        attack = min(OVR_MAX, int(raw_attack))
+        defense = min(OVR_MAX, int(raw_defense))
+        physical = min(OVR_MAX, int(raw_physical))
 
         overall = round(
             weights[0] * attack
@@ -2060,6 +3200,7 @@ class Game:
             + weights[2] * physical,
             1
         )
+        overall = min(float(OVR_MAX), overall)
 
         return {
             "ataque": attack,
@@ -2092,6 +3233,30 @@ class Game:
             power["offense"] *= TRAIT_LEADER_MULT
             power["defense"] *= TRAIT_LEADER_MULT
 
+        # V41: capitán y química (solo si cambian algo: la cuenta de
+        # siempre queda igual al bit)
+        bonus = 1.0
+
+        if self.captain_player() is not None:
+            bonus *= CAPTAIN_MULT
+
+        glue = chemistry(self.players, self.season)
+
+        if glue:
+            bonus *= 1.0 + glue
+
+        if bonus != 1.0:
+            power["offense"] *= bonus
+            power["defense"] *= bonus
+
+        coach_offense, coach_defense = self.coach_factors()
+
+        if coach_offense != 1.0:
+            power["offense"] *= coach_offense
+
+        if coach_defense != 1.0:
+            power["defense"] *= coach_defense
+
         return power
 
     def legacy_power(self):
@@ -2103,25 +3268,39 @@ class Game:
 
         for player in self.players:
 
-            stats = self.player_stats(player)
-            overall_total += stats["overall"]
+            # En entrenamiento especial el puesto juega vacío: cuenta
+            # como un jugador de valor cero en su línea
+            line = slot_position(player)
 
-            if player["position"] in OFFENSE_LINES:
+            if in_special_training(player):
+                if line in OFFENSE_LINES:
+                    attack_values.append(0.0)
+                if line in DEFENSE_LINES:
+                    defense_values.append(0.0)
+                continue
+
+            stats = self.player_stats(player)
+            mult = FORM_FACTOR[player_form(player)]
+            overall_total += stats["overall"] * mult
+
+            if line in OFFENSE_LINES:
                 attack_values.append(
-                    0.75 * stats["ataque"] + 0.25 * stats["fisico"]
+                    (0.75 * stats["ataque"] + 0.25 * stats["fisico"])
+                    * mult
                 )
 
-            if player["position"] in DEFENSE_LINES:
+            if line in DEFENSE_LINES:
                 defense_values.append(
-                    0.75 * stats["defensa"] + 0.25 * stats["fisico"]
+                    (0.75 * stats["defensa"] + 0.25 * stats["fisico"])
+                    * mult
                 )
 
         strength = overall_total / len(self.players)
 
-        offense = sum(attack_values) / len(attack_values)
-        defense = sum(defense_values) / len(defense_values)
+        offense = sum(attack_values) / max(1, len(attack_values))
+        defense = sum(defense_values) / max(1, len(defense_values))
 
-        scale = strength / ((offense + defense) / 2)
+        scale = strength / max(1e-9, (offense + defense) / 2)
 
         return {
             "offense": offense * scale,
@@ -2138,17 +3317,22 @@ class Game:
 
         for player in self.players:
 
-            stats = self.player_stats(player)
+            if in_special_training(player):
+                lines[slot_position(player)].append((0.0, 0.0, 0.0))
+                continue
 
-            lines[player["position"]].append((
-                stats["overall"],
-                0.75 * stats["ataque"] + 0.25 * stats["fisico"],
-                0.75 * stats["defensa"] + 0.25 * stats["fisico"]
+            stats = self.player_stats(player)
+            mult = FORM_FACTOR[player_form(player)]
+
+            lines[slot_position(player)].append((
+                stats["overall"] * mult,
+                (0.75 * stats["ataque"] + 0.25 * stats["fisico"]) * mult,
+                (0.75 * stats["defensa"] + 0.25 * stats["fisico"]) * mult
             ))
 
         def mean(position, index):
             values = [entry[index] for entry in lines[position]]
-            return sum(values) / len(values)
+            return sum(values) / max(1, len(values))
 
         strength = sum(
             LINE_WEIGHTS[position] * mean(position, 0)
@@ -2165,7 +3349,7 @@ class Game:
             LINE_WEIGHTS["ARQ"] + LINE_WEIGHTS["DEF"] + LINE_WEIGHTS["MED"]
         )
 
-        scale = strength / ((offense + defense) / 2)
+        scale = strength / max(1e-9, (offense + defense) / 2)
 
         return {
             "offense": offense * scale,
@@ -2177,10 +3361,49 @@ class Game:
     # EXPERIENCIA E IDLE
     # ======================================================
 
+    def check_level_glory(self, player):
+        """Gloria la primera vez que un jugador llega al nivel máximo."""
+
+        if player["level"] < MAX_LEVEL or player.get("glory_200"):
+            return False
+
+        player["glory_200"] = True
+        self.gloria += LEGEND_LEVEL_GLORY
+        self.bump("legends_200")
+        self.add_message(
+            f"¡{player['name']} llegó al nivel {MAX_LEVEL}! "
+            f"+{LEGEND_LEVEL_GLORY} de Gloria."
+        )
+
+        return True
+
+    def check_strength_glory(self):
+        """Gloria la primera vez en la era que la Fuerza del once llega
+        a TEAM_STRENGTH_GOAL."""
+
+        if self.strength_glory_era == self.era:
+            return False
+
+        strength = round(self.team_power()["strength"], 1)
+
+        if strength < TEAM_STRENGTH_GOAL:
+            return False
+
+        self.strength_glory_era = self.era
+        self.gloria += TEAM_STRENGTH_GLORY
+        self.add_message(
+            f"¡Equipo de leyenda! La fuerza del once llegó a "
+            f"{TEAM_STRENGTH_GOAL}: +{TEAM_STRENGTH_GLORY} de Gloria."
+        )
+
+        return True
+
     def add_xp(self, player, amount):
 
         gained = 0
-        cap = player.get("level_cap", MAX_LEVEL)
+        cap = player.get("level_cap", NATURAL_MAX_LEVEL)
+
+        self.check_level_glory(player)
 
         if player["level"] >= cap:
             player["xp"] = 0.0
@@ -2205,7 +3428,217 @@ class Game:
         if player["level"] >= cap:
             player["xp"] = 0.0
 
+        self.check_level_glory(player)
+
         return gained
+
+    # ======================================================
+    # PRÉSTAMOS
+    # ======================================================
+
+    def loan_income_mult(self):
+        return max(0.0, 1.0 - LOAN_INCOME_CUT * len(self.loans))
+
+    def income_mult(self):
+        """Bono de refundación: desde la 2da era todo ingreso vale x3
+        (fijo, no se acumula con las eras)."""
+
+        return ERA_INCOME_MULT if self.era >= 2 else 1
+
+    def inc(self, amount):
+        """`amount` (ingreso crudo) ya con el bono de era, para mostrarlo
+        igual que lo que de verdad se cobra."""
+
+        mult = self.income_mult()
+
+        if mult == 1:
+            return amount
+
+        if isinstance(amount, float):
+            return amount * mult
+
+        return round(amount * mult)
+
+    def earn(self, gross):
+        """Cobra un ingreso (plata ganada). Es LA capa del bono de era:
+        multiplica `gross` crudo por income_mult() y despues cada
+        préstamo activo se queda con el 20% del total. Devuelve lo que
+        entra al club. Las vistas usan inc() sobre los valores crudos."""
+
+        if gross > 0:
+            gross = gross * self.income_mult()
+
+        if gross <= 0 or not self.loans:
+            self.coins += gross
+            return gross
+
+        club = gross * self.loan_income_mult()
+
+        for loan in list(self.loans):
+
+            share = gross * LOAN_INCOME_CUT
+            pay = min(share, loan["debt"] - loan["paid"])
+
+            loan["paid"] += pay
+            self.loan_withheld += pay
+            club += share - pay
+
+            if loan["debt"] - loan["paid"] <= 1e-6:
+
+                self.loans.remove(loan)
+                self.add_message(
+                    f"Terminaste de pagar el préstamo de ${loan['amount']}."
+                )
+
+        club += self.loan_buffer
+
+        net = int(club)
+
+        self.loan_buffer = club - net
+        self.coins += net
+
+        return net
+
+    def loan_base(self):
+
+        hourly = self.income_summary()["total"] * 3600
+
+        return max(LOAN_MIN_BASE * division_scale(self.division), hourly)
+
+    def loan_offers(self):
+
+        base = self.loan_base()
+        offers = []
+
+        for size, label, mult in LOAN_SIZES:
+
+            amount = max(
+                LOAN_ROUND, round(base * mult / LOAN_ROUND) * LOAN_ROUND
+            )
+
+            offers.append({
+                "size": size,
+                "label": label,
+                "amount": amount,
+                "debt": round(amount * (1 + LOAN_INTEREST))
+            })
+
+        return offers
+
+    def take_loan(self, size):
+
+        if len(self.loans) >= LOAN_MAX_ACTIVE:
+            self.add_message("Ya tenés el máximo de préstamos.")
+            return False
+
+        offer = next(
+            (o for o in self.loan_offers() if o["size"] == size), None
+        )
+
+        if offer is None:
+            self.add_message("Ese préstamo no existe.")
+            return False
+
+        self.loans.append({
+            "id": self.next_loan_id,
+            "size": size,
+            "amount": offer["amount"],
+            "debt": offer["debt"],
+            "paid": 0.0,
+            "taken_season": self.season
+        })
+        self.next_loan_id += 1
+        self.coins += offer["amount"]
+
+        self.add_message(
+            f"Pediste un préstamo de ${offer['amount']}. "
+            f"Vas a devolver ${offer['debt']}."
+        )
+
+        return True
+
+    def payoff_loan(self, loan_id):
+
+        loan = next((x for x in self.loans if x["id"] == loan_id), None)
+
+        if loan is None:
+            self.add_message("Ese préstamo no existe.")
+            return False
+
+        remaining = math.ceil(loan["debt"] - loan["paid"] - 1e-6)
+
+        if self.coins < remaining:
+            self.add_message("No te alcanzan las monedas.")
+            return False
+
+        self.coins -= remaining
+        self.loans.remove(loan)
+
+        self.add_message(
+            f"Terminaste de pagar el préstamo de ${loan['amount']}."
+        )
+
+        return True
+
+    def loan_view(self, loan):
+
+        remaining = max(0, math.ceil(loan["debt"] - loan["paid"] - 1e-6))
+
+        return {
+            "id": loan["id"],
+            "size": loan["size"],
+            "amount": loan["amount"],
+            "debt": loan["debt"],
+            "paid": int(loan["paid"]),
+            "remaining": remaining,
+            "percent": round(100 * loan["paid"] / loan["debt"], 1),
+            "taken_season": loan["taken_season"]
+        }
+
+    def loans_view(self):
+
+        return {
+            "active": [self.loan_view(x) for x in self.loans],
+            "income_mult": self.loan_income_mult(),
+            "cut": round(100 * LOAN_INCOME_CUT * len(self.loans)),
+            "offers": self.loan_offers(),
+            "can_take": len(self.loans) < LOAN_MAX_ACTIVE,
+            "max": LOAN_MAX_ACTIVE
+        }
+
+    @staticmethod
+    def sanitize_loans(raw):
+
+        loans = []
+
+        if not isinstance(raw, list):
+            return loans
+
+        for item in raw:
+
+            try:
+
+                loan = {
+                    "id": int(item["id"]),
+                    "size": str(item["size"]),
+                    "amount": int(item["amount"]),
+                    "debt": int(item["debt"]),
+                    "paid": float(item["paid"]),
+                    "taken_season": int(item.get("taken_season", 1))
+                }
+
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+
+            if (
+                loan["amount"] <= 0 or loan["debt"] <= 0
+                or loan["paid"] < 0 or loan["paid"] >= loan["debt"]
+            ):
+                continue
+
+            loans.append(loan)
+
+        return loans[:LOAN_MAX_ACTIVE]
 
     def accrue(self, seconds, totals):
         """Lo que pasa con el solo paso del tiempo: experiencia, cobro de
@@ -2227,12 +3660,11 @@ class Game:
         earned = int(self.coin_buffer)
 
         self.coin_buffer -= earned
-        self.coins += earned + player_coins
 
         totals["xp"] += xp
         totals["levels"] += levels
-        totals["stadium"] += earned
-        totals["players"] += player_coins
+        totals["stadium"] += self.earn(earned)
+        totals["players"] += self.earn(player_coins)
 
     def tick(self, now):
 
@@ -2246,6 +3678,7 @@ class Game:
 
         totals = {"xp": 0.0, "levels": 0, "stadium": 0, "players": 0}
         auto = new_auto_summary()
+        withheld_before = self.loan_withheld
 
         if self.auto_active():
 
@@ -2275,6 +3708,8 @@ class Game:
             "auto_matches": auto["played"]
         }
 
+        loan_paid = round(self.loan_withheld - withheld_before)
+
         if elapsed >= OFFLINE_THRESHOLD:
 
             xp = totals["xp"]
@@ -2288,7 +3723,8 @@ class Game:
                     "xp_each": round(xp),
                     "levels_gained": totals["levels"],
                     "coins": totals["stadium"],
-                    "player_coins": totals["players"]
+                    "player_coins": totals["players"],
+                    "loan_paid": loan_paid
                 }
 
             else:
@@ -2304,6 +3740,7 @@ class Game:
                 report["player_coins"] = (
                     report.get("player_coins", 0) + totals["players"]
                 )
+                report["loan_paid"] = report.get("loan_paid", 0) + loan_paid
 
             if auto["played"] > 0 or auto["waiting"]:
                 self.merge_auto_report(auto)
@@ -2315,6 +3752,7 @@ class Game:
         self.resolve_waits()
 
         self.update_objectives(now)
+        self.check_strength_glory()
 
         return counted
 
@@ -2485,7 +3923,10 @@ class Game:
         self.market_matches_left = max(0, self.market_matches_left - 1)
 
         self.match_count += 1
+        self.update_form()
+        self.update_special_training()
         self.update_bids()
+        self.check_strength_glory()
 
         for search in self.searches:
             if not search["done"]:
@@ -2500,6 +3941,290 @@ class Game:
         self.update_effects()
         self.advance_event()
 
+    def update_form(self):
+        """Cambios de forma después de cada partido de tu club. Usa
+        generadores propios: self.rng no se toca."""
+
+        # V41: el humor del capitán contagia al resto (misma tirada, otro
+        # umbral); sin capitán los umbrales son los de siempre
+        captain = self.captain_player()
+        mood = player_form(captain) if captain is not None else "medium"
+
+        for player in self.all_players():
+
+            # En entrenamiento especial la forma queda congelada
+            if in_special_training(player):
+                continue
+
+            form = player_form(player)
+            roll = private_rng(
+                "form", self.season, self.match_count, player["id"],
+                player["name"]
+            ).random()
+
+            lose_chance = FORM_LOSE_CHANCE
+            recover_chance = FORM_RECOVER_CHANCE
+
+            if player is not captain:
+                if mood == "good":
+                    recover_chance += CAPTAIN_FORM_SHIFT
+                elif mood == "bad":
+                    lose_chance += CAPTAIN_FORM_SHIFT
+
+            if form == "good":
+                if roll < lose_chance:
+                    form = "bad"
+            elif form == "medium":
+                if roll < recover_chance:
+                    form = "good"
+            elif roll < FORM_BAD_TO_MEDIUM:
+                form = "medium"
+
+            if form == "medium":
+                player.pop("form", None)
+            else:
+                player["form"] = form
+
+            player.pop("motivated", None)
+
+        self.motivations_used = 0
+
+    def update_special_training(self):
+        """Un partido menos de entrenamiento especial; al terminar el techo
+        sube lo que se sorteó al empezar."""
+
+        for player in self.all_players():
+
+            if not in_special_training(player):
+                continue
+
+            player["special_training"] -= 1
+
+            if player["special_training"] > 0:
+                continue
+
+            self.finish_special_training(player)
+
+    def finish_special_training(self, player):
+        """Termina el entrenamiento especial de un jugador: el techo sube
+        lo que se sorteó al empezar."""
+
+        player.pop("special_training", None)
+        gain = player.pop("special_training_gain", None)
+
+        if not isinstance(gain, int) or gain < 1:
+            gain = SPECIAL_TRAINING_CAP_MIN
+
+        cap = min(
+            MAX_LEVEL,
+            max(
+                player["level"],
+                player.get("level_cap", NATURAL_MAX_LEVEL)
+            )
+            + gain
+        )
+        player["level_cap"] = cap
+
+        self.add_message(
+            f"{player['name']} terminó el entrenamiento especial: "
+            f"su techo sube a Nv {cap}."
+        )
+
+    def season_performance(self, player, matches_key, goals_key):
+        """Rendimiento 0..1 de una temporada, o None si no hay datos.
+        Participación (partidos sobre los del equipo, que se estiman con el
+        que más jugó) y, en MED y DEL, goles por partido contra una
+        referencia de la posición."""
+
+        if matches_key not in player and matches_key != "season_matches":
+            return None
+
+        reference = max(
+            [p.get(matches_key, 0) for p in self.all_players()] + [0]
+        )
+
+        if reference <= 0:
+            return None
+
+        matches = player.get(matches_key, 0)
+        participation = min(1.0, matches / reference)
+        goals_ref = PERFORMANCE_GOALS_REF.get(player["position"])
+
+        if goals_ref is None:
+            return participation
+
+        production = 0.0
+
+        if matches > 0:
+            production = min(
+                1.0, player.get(goals_key, 0) / matches / goals_ref
+            )
+
+        return 0.6 * participation + 0.4 * production
+
+    def performance_score(self, player):
+        """Rendimiento 0..1: 60% la temporada actual y 40% la anterior (si
+        falta una, solo la otra; sin datos, 0.5), con un retoque por la
+        forma. Puro: no usa rng."""
+
+        current = self.season_performance(
+            player, "season_matches", "season_goals"
+        )
+        last = self.season_performance(
+            player, "last_season_matches", "last_season_goals"
+        )
+
+        if current is not None and last is not None:
+            score = (
+                PERFORMANCE_CURRENT_WEIGHT * current
+                + PERFORMANCE_LAST_WEIGHT * last
+            )
+        elif current is not None:
+            score = current
+        elif last is not None:
+            score = last
+        else:
+            score = 0.5
+
+        form = player_form(player)
+
+        if form == "good":
+            score += PERFORMANCE_FORM_BONUS
+        elif form == "bad":
+            score -= PERFORMANCE_FORM_BONUS
+
+        return max(0.0, min(1.0, score))
+
+    def special_training_base_gain(self, player):
+        span = SPECIAL_TRAINING_CAP_MAX - SPECIAL_TRAINING_CAP_MIN
+
+        return round(
+            SPECIAL_TRAINING_CAP_MIN + self.performance_score(player) * span
+        )
+
+    def special_training_headroom(self, player):
+        cap = max(
+            player["level"], player.get("level_cap", NATURAL_MAX_LEVEL)
+        )
+        return max(0, MAX_LEVEL - cap)
+
+    def special_training_estimate(self, player):
+        """Rango [mínimo, máximo] de niveles que puede ganar el techo."""
+
+        base = self.special_training_base_gain(player)
+        headroom = self.special_training_headroom(player)
+
+        return [
+            min(headroom, max(SPECIAL_TRAINING_CAP_MIN, base - 1)),
+            min(headroom, min(SPECIAL_TRAINING_CAP_MAX, base + 1))
+        ]
+
+    def roll_special_gain(self, player):
+        """Ganancia del techo: según rendimiento, ±1 sorteado con un
+        generador propio (no toca self.rng) y determinista."""
+
+        jitter = private_rng(
+            "special", self.season, player["id"], player["name"],
+            player.get("level_cap", NATURAL_MAX_LEVEL)
+        ).randint(-1, 1)
+
+        gain = max(
+            SPECIAL_TRAINING_CAP_MIN,
+            min(
+                SPECIAL_TRAINING_CAP_MAX,
+                self.special_training_base_gain(player) + jitter
+            )
+        )
+
+        return min(gain, self.special_training_headroom(player))
+
+    def special_training_cost(self, player):
+        return (
+            SPECIAL_TRAINING_COST_MULT * self.player_train_cost(player)
+        )
+
+    def special_training_reason(self, player):
+        """Por qué no se puede (texto) o None si se puede."""
+
+        age = player.get("age")
+
+        if in_special_training(player):
+            return "Ya está en entrenamiento especial"
+
+        if not isinstance(age, int) or age > SPECIAL_TRAINING_MAX_AGE:
+            return "Solo jugadores de hasta 24 años"
+
+        if player["level"] >= MAX_LEVEL:
+            return "Ya está en el nivel máximo"
+
+        if player["level"] < player.get("level_cap", NATURAL_MAX_LEVEL):
+            return "Todavía no llegó a su techo"
+
+        if self.coins < self.special_training_cost(player):
+            return "No te alcanza la plata"
+
+        return None
+
+    def start_special_training(self, player_id):
+
+        player = self.find_player(player_id)
+
+        if player is None:
+            self.add_message("Ese jugador no existe.")
+            return False
+
+        reason = self.special_training_reason(player)
+
+        if reason is not None:
+            self.add_message(reason + ".")
+            return False
+
+        self.coins -= self.special_training_cost(player)
+        player["special_training"] = SPECIAL_TRAINING_MATCHES
+        player["special_training_gain"] = self.roll_special_gain(player)
+        player.pop("motivated", None)
+
+        self.add_message(
+            f"{player['name']} arrancó un entrenamiento especial: "
+            f"vuelve en {SPECIAL_TRAINING_MATCHES} partidos."
+        )
+
+        return True
+
+    def motivate_player(self, player_id):
+
+        player = self.find_player(player_id)
+
+        if player is None:
+            self.add_message("Ese jugador no existe.")
+            return False
+
+        if in_special_training(player):
+            self.add_message("Está en entrenamiento especial.")
+            return False
+
+        if player_form(player) != "bad":
+            self.add_message("Solo podés motivar a jugadores en mal momento.")
+            return False
+
+        if self.motivations_used >= MOTIVATE_PER_MATCH:
+            self.add_message(
+                f"Ya usaste las {MOTIVATE_PER_MATCH} motivaciones "
+                "de este partido."
+            )
+            return False
+
+        self.motivations_used += 1
+        player["form"] = "good"
+        player["motivated"] = True
+
+        self.add_message(
+            f"Motivaste a {player['name']}: va a jugar con todo "
+            "el próximo partido."
+        )
+
+        return True
+
     def resolve_waits(self):
         """Resuelve lo vencido, siempre en el mismo orden: mercado,
         búsquedas por id y misiones por id."""
@@ -2512,6 +4237,9 @@ class Game:
 
         self.settle_academy()
 
+        self.announce_arrived(arrived)
+
+    def announce_arrived(self, arrived):
         for mission in arrived:
             if mission in self.missions:
                 count = 1 + len(mission.get("waiting") or [])
@@ -2523,6 +4251,67 @@ class Game:
                         else f"{count} juveniles esperan lugar."
                     )
                 )
+
+    def complete_season_processes(self):
+        """Al cerrar la temporada se completan, solos, los tres procesos
+        pendientes: entrenamiento especial, búsqueda de canteranos y
+        búsqueda en el mercado. Nada más."""
+
+        trainings = 0
+
+        for player in self.all_players():
+            if in_special_training(player):
+                self.finish_special_training(player)
+                trainings += 1
+
+        for mission in self.missions:
+            if mission["youth"] is None:
+                mission["matches_left"] = 0
+
+        for search in self.searches:
+            if not search["done"]:
+                search["matches_left"] = 0
+
+        searches = self.resolve_searches()
+        arrived = self.resolve_missions()
+
+        self.settle_academy()
+        self.announce_arrived(arrived)
+
+        parts = []
+
+        if trainings:
+            parts.append(
+                f"{trainings} entrenamiento"
+                f"{'s' if trainings != 1 else ''} "
+                f"especial{'es' if trainings != 1 else ''}"
+            )
+
+        if arrived:
+            parts.append(
+                f"{len(arrived)} búsqueda"
+                f"{'s' if len(arrived) != 1 else ''} de canteranos"
+            )
+
+        if searches:
+            parts.append(
+                f"{searches} búsqueda{'s' if searches != 1 else ''} "
+                "en el mercado"
+            )
+
+        if parts:
+            text = (
+                parts[0] if len(parts) == 1
+                else ", ".join(parts[:-1]) + " y " + parts[-1]
+            )
+            verb = (
+                "se completó" if len(parts) == 1
+                and (trainings + len(arrived) + searches) == 1
+                else "se completaron"
+            )
+            self.add_message(f"Fin de temporada: {verb} {text}.")
+
+        return trainings, len(arrived), searches
 
     def dismiss_offline_report(self):
         self.offline_report = None
@@ -2537,13 +4326,14 @@ class Game:
         )
 
     def player_income_payout(self, player):
+        """Lo que paga un ciclo, ya escalado (puede tener decimales)."""
 
         base = income_payout(player["level"], player["talent"])
 
         if player.get("trait") == "taquillero":
-            return max(base + 1, round(base * TRAIT_INCOME_MULT))
+            base = max(base + 1, round(base * TRAIT_INCOME_MULT))
 
-        return base
+        return base * PLAYER_PAY_SCALE
 
     def collect_player_income(self, counted):
 
@@ -2568,13 +4358,22 @@ class Game:
 
                 # Efectos de eventos: el enojado no cobra, la kermés duplica
                 if self.effects:
-                    payout = round(
+                    payout = (
                         payout
                         * self.effect_mult("angry", player["id"])
                         * self.effect_mult("fair")
                     )
 
-                total += done * payout
+                if done:
+
+                    # Los decimales de cada ciclo se acumulan por jugador
+                    buffer = (
+                        player.get("income_frac", 0.0)
+                        + done * payout
+                    )
+                    coins = int(buffer + 1e-9)
+                    player["income_frac"] = max(0.0, buffer - coins)
+                    total += coins
 
         return total
 
@@ -2587,16 +4386,16 @@ class Game:
                 for p in group
             )
 
-        stadium = self.coins_per_sec()
-        starters = per_second(self.players, True)
-        bench = per_second(self.bench, False)
+        stadium = self.inc(self.coins_per_sec())
+        starters = self.inc(per_second(self.players, True))
+        bench = self.inc(per_second(self.bench, False))
 
         return {
             "stadium": stadium,
             "players": starters,
             "bench": bench,
             "total": stadium + starters + bench,
-            "match_win": match_reward("win", self.division),
+            "match_win": self.inc(match_reward("win", self.division)),
             "offline_cap": self.offline_cap()
         }
 
@@ -2612,11 +4411,18 @@ class Game:
             self.add_message("Ese jugador no existe.")
             return 0
 
+        if in_special_training(player):
+            self.add_message("Está en entrenamiento especial.")
+            return 0
+
+        maxed = times == "max"
+        steps = TRAIN_MAX_STEPS if maxed else times
         done = 0
+        spent = 0
 
-        for _ in range(times):
+        for _ in range(steps):
 
-            if player["level"] >= player.get("level_cap", MAX_LEVEL):
+            if player["level"] >= player.get("level_cap", NATURAL_MAX_LEVEL):
                 break
 
             cost = self.player_train_cost(player)
@@ -2625,6 +4431,7 @@ class Game:
                 break
 
             self.coins -= cost
+            spent += cost
             self.add_xp(player, train_xp(player["level"]))
             done += 1
 
@@ -2632,10 +4439,18 @@ class Game:
 
         if done == 0:
 
-            if player["level"] >= player.get("level_cap", MAX_LEVEL):
+            if player["level"] >= player.get("level_cap", NATURAL_MAX_LEVEL):
                 self.add_message("Llegó a su techo.")
             else:
                 self.add_message("No te alcanzan las monedas.")
+
+        elif maxed:
+
+            self.add_message(
+                f"Entrenaste a {player['name']} al máximo "
+                f"({done} entrenamientos): "
+                f"ahora es nivel {player['level']}."
+            )
 
         else:
 
@@ -2667,11 +4482,93 @@ class Game:
     def coins_per_sec(self):
         return stadium_income(self.facilities["stadium"], self.division)
 
+    def train_max_plan(self, player):
+        """(entrenamientos, costo) de entrenar al máximo con las monedas
+        actuales. Simula sin tocar el estado ni self.rng."""
+
+        if in_special_training(player):
+            return 0, 0
+
+        cap = player.get("level_cap", NATURAL_MAX_LEVEL)
+        level = player["level"]
+        xp = player["xp"]
+        coins = self.coins
+        discount = training_discount(self.facilities["training"])
+        mult = 1.0
+
+        if player.get("trait") == "pibe":
+            mult *= TRAIT_XP_MULT
+
+        if self.effects:
+            mult *= self.effect_mult("motivated", player["id"])
+
+        steps = 0
+        spent = 0
+
+        while level < cap and steps < TRAIN_MAX_STEPS:
+
+            cost = max(1, round(train_cost(level) * (1 - discount)))
+
+            if coins < cost:
+                break
+
+            coins -= cost
+            spent += cost
+            steps += 1
+            xp += train_xp(level) * mult
+
+            while level < cap and xp >= xp_needed(level):
+                xp -= xp_needed(level)
+                level += 1
+
+        return steps, spent
+
     def player_train_cost(self, player):
         discount = training_discount(self.facilities["training"])
         return max(1, round(train_cost(player["level"]) * (1 - discount)))
 
-    def upgrade_facility(self, key):
+    def _apply_facility_upgrade(self, key, cost):
+        """Un nivel más de una instalación, sin mensaje. Compartido por
+        la mejora simple y por Max para que los efectos sean idénticos."""
+
+        self.coins -= cost
+        self.facilities[key] += 1
+
+        self.bump("facility_upgrades")
+
+        if key == "staff" and self.auto_active():
+
+            # Un nivel más rápido adelanta la próxima fecha automática
+            self.auto["next_at"] = min(
+                self.auto["next_at"],
+                self.last_tick + self.auto_interval()
+            )
+
+    def facility_max_plan(self, key):
+        """(mejoras, costo) de mejorar al máximo con las monedas
+        actuales. Simula sin tocar el estado ni self.rng."""
+
+        level = self.facilities[key]
+        top = FACILITIES[key]["max_level"]
+        coins = self.coins
+        steps = 0
+        spent = 0
+
+        while level < top and steps < TRAIN_MAX_STEPS:
+
+            cost = self.facility_price(key, level)
+
+            if coins < cost:
+                break
+
+            coins -= cost
+            spent += cost
+            steps += 1
+            level += 1
+
+        return steps, spent
+
+    def upgrade_facility(self, key, times=1):
 
         if key not in FACILITIES:
             self.add_message("Esa instalación no existe.")
@@ -2684,26 +4581,36 @@ class Game:
             self.add_message("Ya está al máximo.")
             return False
 
+        if times == "max":
+
+            steps, _ = self.facility_max_plan(key)
+
+            if steps == 0:
+                self.add_message("No te alcanzan las monedas.")
+                return False
+
+            for _ in range(steps):
+                self._apply_facility_upgrade(
+                    key, self.facility_price(key, self.facilities[key])
+                )
+
+            self.add_message(
+                f"Mejoraste {spec['name']} al máximo "
+                f"(+{steps} niveles): "
+                f"ahora es nivel {self.facilities[key]}."
+            )
+
+            return True
+
         cost = self.facility_price(key, level)
 
         if self.coins < cost:
             self.add_message("No te alcanzan las monedas.")
             return False
 
-        self.coins -= cost
-        self.facilities[key] = level + 1
-
-        self.bump("facility_upgrades")
+        self._apply_facility_upgrade(key, cost)
 
         self.add_message(f"Mejoraste {spec['name']} a nivel {level + 1}.")
-
-        if key == "staff" and self.auto_active():
-
-            # Un nivel más rápido adelanta la próxima fecha automática
-            self.auto["next_at"] = min(
-                self.auto["next_at"],
-                self.last_tick + self.auto_interval()
-            )
 
         return True
 
@@ -2713,7 +4620,10 @@ class Game:
             return "Sin construir"
 
         if key == "stadium":
-            return f"+{stadium_income(level, self.division):.2f} monedas/s"
+            return (
+                f"+{self.inc(stadium_income(level, self.division)):.2f}"
+                " monedas/s"
+            )
 
         if key == "gym":
             return f"XP idle x{gym_multiplier(level):.2f}"
@@ -2738,6 +4648,7 @@ class Game:
         spec = FACILITIES[key]
         level = self.facilities[key]
         maxed = level >= spec["max_level"]
+        max_steps, max_cost = self.facility_max_plan(key)
 
         return {
             "key": key,
@@ -2747,6 +4658,8 @@ class Game:
             "max_level": spec["max_level"],
             "maxed": maxed,
             "cost": None if maxed else self.facility_price(key, level),
+            "max_steps": max_steps,
+            "max_cost": max_cost,
             "effect": self.facility_effect(key, level),
             "next_effect": (
                 None if maxed else self.facility_effect(key, level + 1)
@@ -2800,7 +4713,7 @@ class Game:
                 + MARKET_LEVEL_SPREAD * self.rng.random()
             )
         )
-        level = max(1, min(MAX_LEVEL, level))
+        level = max(1, min(NATURAL_MAX_LEVEL, level))
 
         name = f"{first} {last}"
         age = roll_age(name, talent, *AGE_MARKET)
@@ -2816,7 +4729,8 @@ class Game:
             ),
             "frozen": False,
             "trait": roll_trait(name, talent, position),
-            "age": age
+            "age": age,
+            "country": guess_country(name, None, self.home_country())
         }
 
         self.next_offer_id += 1
@@ -3020,7 +4934,7 @@ class Game:
                 self.add_message("Ese jugador no es titular.")
                 return False
 
-            if self.players[replace_index]["position"] != offer["position"]:
+            if slot_position(self.players[replace_index]) != offer["position"]:
                 self.add_message("Tiene que ser de la misma posición.")
                 return False
 
@@ -3066,6 +4980,7 @@ class Game:
         else:
 
             old = self.players[replace_index]
+            old.pop("played_as", None)
 
             self.players[replace_index] = player
             self.bench.append(old)
@@ -3097,9 +5012,25 @@ class Game:
         starter = self.players[starter_index]
         substitute = self.bench[bench_index]
 
-        if starter["position"] != substitute["position"]:
+        slot = slot_position(starter)
+
+        # V41: sirve alguien de su puesto o con ese puesto secundario
+        if substitute["position"] != slot and (
+            secondary_position(substitute) != slot
+        ):
             self.add_message("Tiene que ser de la misma posición.")
             return False
+
+        if in_special_training(substitute):
+            self.add_message("Está en entrenamiento especial.")
+            return False
+
+        starter.pop("played_as", None)
+
+        if substitute["position"] != slot:
+            substitute["played_as"] = slot
+        else:
+            substitute.pop("played_as", None)
 
         self.players[starter_index] = substitute
         self.bench[bench_index] = starter
@@ -3122,13 +5053,217 @@ class Game:
             self.add_message("Solo podés vender suplentes.")
             return False
 
+        if in_special_training(player):
+            self.add_message("Está en entrenamiento especial.")
+            return False
+
         value = sell_value(player["talent"], player["level"])
 
         self.coins += value
         self.bench.remove(player)
         self.drop_bids_for(player["id"])
+        self.forget_captain(player["id"])
 
         self.add_message(f"Vendiste a {player['name']}. +${value}.")
+
+        return True
+
+    # ======================================================
+    # V41: CAPITÁN, QUÍMICA Y DT LEYENDA
+    # ======================================================
+
+    def captain_player(self):
+        """El capitán si es titular y está disponible (sino None)."""
+
+        if self.captain_id is None:
+            return None
+
+        for player in self.players:
+            if player["id"] == self.captain_id:
+                return None if in_special_training(player) else player
+
+        return None
+
+    def forget_captain(self, player_id):
+        """Si se va el capitán, el brazalete queda vacante."""
+
+        if self.captain_id == player_id:
+            self.captain_id = None
+
+    def set_captain(self, player_id):
+        """Elige al capitán (cualquier jugador del plantel). Con None se
+        deja el brazalete vacante."""
+
+        if player_id is None:
+
+            if self.captain_id is None:
+                return True
+
+            self.captain_id = None
+            self.add_message("Te quedaste sin capitán.")
+
+            return True
+
+        player = self.find_player(player_id)
+
+        if player is None:
+            self.add_message("Ese jugador no existe.")
+            return False
+
+        if self.captain_id == player_id:
+            self.add_message(f"{player['name']} ya es el capitán.")
+            return True
+
+        self.captain_id = player_id
+
+        self.add_message(
+            f"{player['name']} es el nuevo capitán del club."
+        )
+
+        return True
+
+    def chemistry_view(self):
+        """Química del once actual con lo que la explica."""
+
+        value = chemistry(self.players, self.season)
+
+        tenure = []
+        countries = {}
+
+        for player in self.players:
+
+            joined = player.get("joined_season")
+
+            if not isinstance(joined, int) or isinstance(joined, bool):
+                joined = self.season
+
+            tenure.append(
+                min(CHEMISTRY_SEASON_MAX, max(0, self.season - joined))
+            )
+
+            code = player.get("country")
+
+            if isinstance(code, str):
+                countries[code] = countries.get(code, 0) + 1
+
+        group_code = None
+        group_size = 0
+
+        for code in sorted(countries):
+            if countries[code] > group_size:
+                group_code = code
+                group_size = countries[code]
+
+        return {
+            "value": round(value, 4),
+            "pct": round(100 * value / CHEMISTRY_CAP, 1)
+            if CHEMISTRY_CAP > 0 else 0.0,
+            "cap": CHEMISTRY_CAP,
+            "bonus_pct": round(100 * value, 2),
+            "tenure_mean": round(sum(tenure) / max(1, len(tenure)), 2),
+            "tenure_max": CHEMISTRY_SEASON_MAX,
+            "group_size": group_size,
+            "group_country": group_code,
+            "group_country_name": COUNTRY_NAME.get(group_code),
+            "group_free": CHEMISTRY_GROUP_FREE
+        }
+
+    def coach_factors(self):
+        """(ataque, defensa): lo que suma el DT leyenda al equipo. La
+        línea que dirige gana COACH_BONUS en sus estadísticas, repartido
+        según cuánto pesa esa línea en el ataque y en la defensa."""
+
+        coach = self.legend_coach
+
+        if not coach:
+            return 1.0, 1.0
+
+        line = coach.get("position")
+        offense = 1.0
+        defense = 1.0
+
+        if line in OFFENSE_LINES:
+            offense += COACH_BONUS * COACH_OFFENSE_SHARE
+
+        if line in DEFENSE_LINES:
+            total = sum(LINE_WEIGHTS[k] for k in DEFENSE_LINES)
+            defense += COACH_BONUS * LINE_WEIGHTS[line] / total
+
+        return offense, defense
+
+    def coach_view(self):
+
+        coach = self.legend_coach
+        offense, defense = self.coach_factors()
+
+        can_change = (
+            coach is None or coach.get("season") != self.season
+        )
+
+        return {
+            "coach": dict(coach) if coach else None,
+            "cost": COACH_GLORY_COST,
+            "bonus_pct": round(100 * COACH_BONUS, 1),
+            "offense_pct": round(100 * (offense - 1.0), 2),
+            "defense_pct": round(100 * (defense - 1.0), 2),
+            "can_change": can_change,
+            "can_afford": self.gloria >= COACH_GLORY_COST,
+            "gloria": self.gloria
+        }
+
+    def hire_legend(self, index):
+        """Contrata como DT a una leyenda del Salón de la Fama: +2% a las
+        estadísticas de su línea. Cuesta Gloria y se cambia una vez por
+        temporada."""
+
+        if (
+            isinstance(index, bool) or not isinstance(index, int)
+            or not 0 <= index < len(self.hall_of_fame)
+        ):
+            self.add_message("Esa leyenda no está en el Salón.")
+            return False
+
+        entry = self.hall_of_fame[index]
+        position = entry.get("position")
+
+        if position not in POSITIONS:
+            self.add_message("Esa leyenda no está en el Salón.")
+            return False
+
+        coach = self.legend_coach
+
+        if coach and coach.get("season") == self.season:
+            self.add_message("Ya cambiaste de DT esta temporada.")
+            return False
+
+        if (
+            coach and coach.get("name") == entry["name"]
+            and coach.get("position") == position
+        ):
+            self.add_message(f"{entry['name']} ya es tu DT.")
+            return False
+
+        if self.gloria < COACH_GLORY_COST:
+            self.add_message(
+                f"Para contratar un DT leyenda necesitás "
+                f"{COACH_GLORY_COST} de Gloria."
+            )
+            return False
+
+        self.gloria -= COACH_GLORY_COST
+
+        self.legend_coach = {
+            "name": entry["name"],
+            "position": position,
+            "season": self.season,
+            "country": self.ensure_country(entry)
+        }
+
+        self.add_message(
+            f"{entry['name']} es el nuevo DT leyenda: "
+            f"+{round(100 * COACH_BONUS)}% a la línea {position}. "
+            f"-{COACH_GLORY_COST} de Gloria."
+        )
 
         return True
 
@@ -3164,14 +5299,16 @@ class Game:
 
         for position, wanted in zip(POSITIONS[1:], FORMATIONS[key]["slots"]):
 
-            line = [p for p in self.players if p["position"] == position]
+            line = [p for p in self.players if slot_position(p) == position]
             diff = wanted - len(line)
 
             if diff > 0:
 
                 pool = sorted(
                     (p for p in self.bench if p["position"] == position),
-                    key=lambda p: -self.overall_of(p)
+                    key=lambda p: (
+                        in_special_training(p), -self.overall_of(p)
+                    )
                 )
 
                 if len(pool) < diff:
@@ -3191,13 +5328,16 @@ class Game:
         """Titulares en orden de línea (ARQ, DEF, MED, DEL); dentro de cada
         línea quedan como venían y los nuevos van al final."""
 
-        return sorted(starters, key=lambda p: POSITIONS.index(p["position"]))
+        return sorted(
+            starters, key=lambda p: POSITIONS.index(slot_position(p))
+        )
 
     def replace_starter(self, index, incoming):
         """Pone a `incoming` (que puede venir del banco) en el puesto
         `index` y devuelve al que salió."""
 
         outgoing = self.players[index]
+        outgoing.pop("played_as", None)
 
         self.bench = [p for p in self.bench if p is not incoming]
         self.players[index] = incoming
@@ -3211,7 +5351,9 @@ class Game:
         if not pool:
             return None
 
-        return max(pool, key=self.overall_of)
+        ready = [p for p in pool if not in_special_training(p)]
+
+        return max(ready or pool, key=self.overall_of)
 
     def set_formation(self, key):
 
@@ -3240,6 +5382,9 @@ class Game:
 
         kept = [p for p in self.players if not any(p is o for o in outs)]
 
+        for out in outs:
+            out.pop("played_as", None)
+
         self.players = self.rebuild_lineup(kept + ins)
         self.bench = [
             p for p in self.bench if not any(p is i for i in ins)
@@ -3253,6 +5398,189 @@ class Game:
             f"Ahora jugás {key}: "
             f"{'entra' if len(ins) == 1 else 'entran'} {names(ins)}, "
             f"{'sale' if len(outs) == 1 else 'salen'} {names(outs)}."
+        )
+
+        return True
+
+    # ======================================================
+    # MEJOR EQUIPO (v29)
+    # ======================================================
+
+    def lineup_score(self, starters):
+        """Fuerza de un once hipotético con la cuenta real del partido
+        (forma, entrenamiento especial, rasgo líder, inclinación). Sin
+        rng: sirve para comparar alineaciones."""
+
+        saved = self.players
+        self.players = starters
+
+        try:
+            power = self.team_power()
+        finally:
+            self.players = saved
+
+        return (
+            round(power["strength"], 9),
+            round(power["offense"] + power["defense"], 9),
+            round(sum(self.overall_of(p) for p in starters), 6)
+        )
+
+    def best_xi_plan(self):
+        """Mejor once con la formación actual entre los disponibles.
+        Devuelve (titulares, suplentes, cambios) sin tocar el juego;
+        cambios es una lista de (sale, entra). Cada puesto lo ocupa
+        alguien de su posición (los jugadores no se reconvierten);
+        mejora por cambios titular-suplente hasta que ninguno suma."""
+
+        starters = list(self.players)
+        bench = list(self.bench)
+
+        # V41: cada puesto del once tiene su línea; el suplente entra de
+        # su puesto o del secundario (juega con -5% en ese caso)
+        slots = [slot_position(p) for p in self.players]
+        roles = {id(p): p.get("played_as") for p in self.all_players()}
+
+        def set_role(player, slot):
+            if player["position"] == slot:
+                player.pop("played_as", None)
+            else:
+                player["played_as"] = slot
+
+        try:
+            score = self.lineup_score(starters)
+
+            improved = True
+
+            while improved:
+
+                improved = False
+
+                for i in range(len(starters)):
+
+                    best = None
+
+                    for j, sub in enumerate(bench):
+
+                        if (
+                            sub["position"] != slots[i]
+                            and secondary_position(sub) != slots[i]
+                        ):
+                            continue
+
+                        if in_special_training(sub):
+                            continue
+
+                        before = sub.get("played_as")
+                        set_role(sub, slots[i])
+
+                        trial = list(starters)
+                        trial[i] = sub
+
+                        try:
+                            trial_score = self.lineup_score(trial)
+                        finally:
+                            if before is None:
+                                sub.pop("played_as", None)
+                            else:
+                                sub["played_as"] = before
+
+                        key = (trial_score, -sub["id"])
+
+                        if trial_score > score and (
+                            best is None or key > best[0]
+                        ):
+                            best = (key, j, trial_score)
+
+                    if best is not None:
+                        _, j, score = best
+                        set_role(bench[j], slots[i])
+                        starters[i].pop("played_as", None)
+                        starters[i], bench[j] = bench[j], starters[i]
+                        improved = True
+
+            assigned = {id(p): slots[i] for i, p in enumerate(starters)}
+        finally:
+            for p in self.all_players():
+                if roles[id(p)] is None:
+                    p.pop("played_as", None)
+                else:
+                    p["played_as"] = roles[id(p)]
+
+        # Cambios netos: los que salen y los que entran, por posición
+        outs = [p for p in self.players if not any(p is q for q in starters)]
+        ins = [p for p in starters if not any(p is q for q in self.players)]
+        changes = []
+
+        for out in outs:
+            slot = slot_position(out)
+            match = next(
+                (p for p in ins if assigned[id(p)] == slot), ins[0]
+            )
+            ins = [p for p in ins if p is not match]
+            changes.append((out, match))
+
+        # Mismo once pero en otro orden: no es un cambio
+        if not changes:
+            starters = list(self.players)
+            bench = list(self.bench)
+
+        return starters, bench, changes
+
+    def best_xi_gain(self):
+        """Cuánto sube la fuerza si se arma el mejor equipo (0 si ya
+        está)."""
+
+        starters, _, changes = self.best_xi_plan()
+
+        if not changes:
+            return 0.0
+
+        gain = (
+            self.lineup_score(starters)[0]
+            - self.lineup_score(self.players)[0]
+        )
+
+        return round(max(0.0, gain), 2)
+
+    def pick_best_xi(self):
+
+        starters, bench, changes = self.best_xi_plan()
+
+        if not changes:
+            self.add_message("Ya tenés el mejor equipo disponible.")
+            return False
+
+        # V41: los que entran juegan de su puesto o del secundario
+        slots = [slot_position(p) for p in self.players]
+
+        for index, new in enumerate(starters):
+
+            if new is self.players[index]:
+                continue
+
+            if new["position"] == slots[index]:
+                new.pop("played_as", None)
+            else:
+                new["played_as"] = slots[index]
+
+        for old in self.players:
+            if not any(old is p for p in starters):
+                old.pop("played_as", None)
+
+        self.players = starters
+        self.bench = bench
+
+        shown = changes[:3]
+        names = ", ".join(
+            f"{new['name']} por {old['name']}" for old, new in shown
+        )
+
+        if len(changes) > 3:
+            names += "..."
+
+        self.add_message(
+            f"Armaste el mejor equipo: {len(changes)} "
+            f"{'cambio' if len(changes) == 1 else 'cambios'}. {names}."
         )
 
         return True
@@ -3305,25 +5633,43 @@ class Game:
         rarity = rarity_of(talent)
         interval = self.player_income_interval(player, is_starter)
         payout = self.player_income_payout(player)
-        cap = player.get("level_cap", MAX_LEVEL)
+        cap = player.get("level_cap", NATURAL_MAX_LEVEL)
         trait = player.get("trait")
 
         age = player.get("age")
         retire_age = player.get("retire_age")
 
+        reason = self.special_training_reason(player)
+        max_plan = self.train_max_plan(player)
+        estimate = self.special_training_estimate(player)
+        performance = self.performance_score(player)
+
         retires_in = None
         decline = 1.0
 
-        if isinstance(age, int):
+        if isinstance(age, int) and not player.get("eternal"):
             decline = age_factor(age, trait)
 
             if isinstance(retire_age, int):
                 retires_in = retire_age - age
 
+        # V41: "position" es la línea en la que juega hoy; el puesto de
+        # siempre y el secundario van aparte
+        slot = slot_position(player)
+        second = secondary_position(player)
+
         return {
             "id": player["id"],
             "name": player["name"],
-            "position": player["position"],
+            "position": slot,
+            "natural_position": player["position"],
+            "position2": second,
+            "out_of_position": slot != player["position"],
+            "alt_overall": (
+                self.player_stats(player, second)["overall"]
+                if second is not None and second != slot else None
+            ),
+            "is_captain": player["id"] == self.captain_id,
             "level": level,
             "xp": round(player["xp"], 3),
             "xp_needed": xp_needed(level),
@@ -3337,12 +5683,31 @@ class Game:
             "value": player_value(talent, level),
             "sell_value": sell_value(talent, level),
             "is_starter": is_starter,
+            "form": player_form(player),
+            "form_name": FORM_NAMES[player_form(player)],
+            "form_factor": FORM_FACTOR[player_form(player)],
+            "motivated": bool(player.get("motivated")),
+            "can_motivate": (
+                player_form(player) == "bad"
+                and self.motivations_used < MOTIVATE_PER_MATCH
+                and not in_special_training(player)
+            ),
+            "special_training": max(0, player.get("special_training", 0)),
+            "in_special_training": in_special_training(player),
+            "can_special_train": reason is None,
+            "special_train_cost": self.special_training_cost(player),
+            "special_train_reason": reason,
+            "special_train_gain_range": estimate,
+            "special_train_gain_estimate": estimate,
+            "performance_score": round(performance, 3),
+            "performance_label": performance_label(performance),
             "age": player.get("age"),
             "trait": trait,
             "trait_name": trait_name(trait),
             "trait_desc": trait_desc(trait),
             "retire_age": player.get("retire_age"),
             "retires_in": retires_in,
+            "eternal": bool(player.get("eternal")),
             "age_factor": round(decline, 3),
             "declining": decline < 1.0,
             "joined_season": player.get("joined_season"),
@@ -3352,15 +5717,20 @@ class Game:
                 REGIONS[player["region"]]["name"]
                 if player.get("region") in REGIONS else None
             ),
+            **country_fields(self.ensure_country(player)),
             "train_cost": self.player_train_cost(player),
+            "train_max_steps": max_plan[0],
+            "train_max_cost": max_plan[1],
             "train_xp": train_xp(level),
             "max_level": level >= MAX_LEVEL,
+            "legend_200": level >= MAX_LEVEL,
             "level_cap": max(level, cap),
             "capped": level >= cap,
             "income_interval": round(interval, 2),
-            "income_payout": payout,
+            "income_payout": round(self.inc(payout), 3),
+            "income_frac": round(player.get("income_frac", 0.0), 4),
             "income_progress": round(player.get("income_progress", 0.0), 4),
-            "income_rate": round(payout / interval, 4),
+            "income_rate": round(self.inc(payout) / interval, 4),
             "matches": player.get("matches", 0),
             "goals": player.get("goals", 0),
             "season_matches": player.get("season_matches", 0),
@@ -3398,12 +5768,15 @@ class Game:
             "trait": offer.get("trait"),
             "trait_name": trait_name(offer.get("trait")),
             "trait_desc": trait_desc(offer.get("trait")),
-            "income_payout": self.player_income_payout(offer),
+            "income_payout": round(
+                self.inc(self.player_income_payout(offer)), 3
+            ),
             "income_interval": round(
                 income_interval(offer["level"], self.facilities["shop"], True),
                 2
             ),
-            "frozen": bool(offer.get("frozen"))
+            "frozen": bool(offer.get("frozen")),
+            **country_fields(self.ensure_country(offer))
         }
 
     # ======================================================
@@ -3451,6 +5824,156 @@ class Game:
 
             if youth["level"] >= cap:
                 youth["xp"] = 0.0
+
+    # ======================================================
+    # ENTRENAR JUVENILES
+    # ======================================================
+
+    def youth_train_cost(self, youth):
+        discount = training_discount(self.facilities["training"])
+        return max(1, round(
+            YOUTH_TRAIN_COST_MULT * train_cost(youth["level"])
+            * (1 - discount)
+        ))
+
+    def youth_train_step(self, youth):
+        """Aplica un entrenamiento (sin cobrar) a un juvenil. Devuelve
+        (xp, talento) ganados. No usa rng."""
+
+        xp_gain = 0
+        cap = self.academy_level_cap()
+
+        if youth["level"] < cap:
+            amount = train_xp(youth["level"])
+            if youth.get("trait") == "pibe":
+                amount *= TRAIT_XP_MULT
+            xp_gain = amount
+            youth["xp"] += amount
+            while (
+                youth["level"] < cap
+                and youth["xp"] >= xp_needed(youth["level"])
+            ):
+                youth["xp"] -= xp_needed(youth["level"])
+                youth["level"] += 1
+            if youth["level"] >= cap:
+                youth["xp"] = 0.0
+
+        step = min(YOUTH_TRAIN_TALENT_STEP, self.youth_talent_room(youth))
+        talent_gain = 0.0
+
+        if step > 1e-9:
+            youth["talent"] = round(youth["talent"] + step, 6)
+            youth["trained_talent"] = round(
+                youth.get("trained_talent", 0.0) + step, 6
+            )
+            talent_gain = step
+
+        return xp_gain, talent_gain
+
+    def youth_max_plan(self, youth):
+        """(entrenamientos, costo) de entrenar al máximo con las monedas
+        actuales, simulado sobre una copia."""
+
+        sim = copy.deepcopy(youth)
+        coins = self.coins
+        steps = 0
+        spent = 0
+
+        while steps < TRAIN_MAX_STEPS and self.youth_can_improve(sim):
+            cost = self.youth_train_cost(sim)
+
+            if coins < cost:
+                break
+
+            coins -= cost
+            spent += cost
+            steps += 1
+            self.youth_train_step(sim)
+
+        return steps, spent
+
+    def youth_talent_room(self, youth):
+        """Cuánto talento más se le puede entrenar en la cantera."""
+
+        lifetime = YOUTH_TRAIN_TALENT_MAX - youth.get("trained_talent", 0.0)
+        ceiling = RARITIES[-1][3] - youth["talent"]
+
+        return max(0.0, min(lifetime, ceiling))
+
+    def youth_can_improve(self, youth):
+        return (
+            youth["level"] < self.academy_level_cap()
+            or self.youth_talent_room(youth) > 1e-9
+        )
+
+    def train_youth(self, youth_id, times=1):
+        """Entrena un juvenil con monedas: XP hasta el tope de la cantera
+        y un poco de talento. No usa rng. Devuelve (ok, mensaje)."""
+
+        youth = self.find_youth(youth_id)
+
+        if youth is None:
+            message = "Ese juvenil no existe."
+            self.add_message(message)
+            return False, message
+
+        done = 0
+        xp_total = 0
+        talent_total = 0.0
+        broke = False
+        rarity_before = rarity_of(youth["talent"])
+
+        steps = TRAIN_MAX_STEPS if times == "max" else times
+
+        for _ in range(steps):
+
+            if not self.youth_can_improve(youth):
+                break
+
+            cost = self.youth_train_cost(youth)
+
+            if self.coins < cost:
+                broke = True
+                break
+
+            self.coins -= cost
+            done += 1
+
+            xp, talent = self.youth_train_step(youth)
+            xp_total += xp
+            talent_total += talent
+
+        self.bump("trainings", done)
+
+        if done == 0:
+
+            if broke:
+                message = "No te alcanzan las monedas."
+            else:
+                message = (
+                    "Ya no puede mejorar en la cantera: "
+                    "subilo al plantel."
+                )
+
+            self.add_message(message)
+            return False, message
+
+        message = f"Entrenaste a {youth['name']} ({done}x)."
+
+        if xp_total:
+            message += f" +{round(xp_total)} XP."
+
+        if talent_total > 1e-9:
+            message += f" +{talent_total * 100:.1f}% potencial."
+
+        rarity_after = rarity_of(youth["talent"])
+
+        if rarity_after != rarity_before:
+            message += f" ¡Subió a {rarity_name(rarity_after)}!"
+
+        self.add_message(message)
+
+        return True, message
 
     def find_youth(self, youth_id):
         for youth in self.academy:
@@ -3569,7 +6092,10 @@ class Game:
             "age": age,
             "region": mission["region"],
             "cost": mission["cost"],
-            "trait": roll_trait(f"{first} {last}", talent, position)
+            "trait": roll_trait(f"{first} {last}", talent, position),
+            "country": guess_country(
+                f"{first} {last}", mission["region"], self.home_country()
+            )
         }
 
         self.next_player_id += 1
@@ -3689,7 +6215,7 @@ class Game:
                 self.add_message("Ese jugador no es titular.")
                 return False
 
-            if self.players[replace_index]["position"] != youth["position"]:
+            if slot_position(self.players[replace_index]) != youth["position"]:
                 self.add_message("Tiene que ser de la misma posición.")
                 return False
 
@@ -3738,6 +6264,7 @@ class Game:
         else:
 
             old = self.players[replace_index]
+            old.pop("played_as", None)
 
             self.players[replace_index] = player
             self.bench.append(old)
@@ -3778,6 +6305,7 @@ class Game:
         rarity = rarity_of(talent)
         capped = level >= self.academy_level_cap()
         full_level = max(level, self.academy_level_cap())
+        youth_plan = self.youth_max_plan(youth)
 
         return {
             "id": youth["id"],
@@ -3789,6 +6317,7 @@ class Game:
             "trait_desc": trait_desc(youth.get("trait")),
             "region": youth["region"],
             "region_name": REGIONS[youth["region"]]["name"],
+            **country_fields(self.ensure_country(youth)),
             "level": level,
             "xp": round(youth["xp"], 3),
             "xp_needed": xp_needed(level),
@@ -3796,6 +6325,14 @@ class Game:
             "capped": capped,
             "promote_level_cap": level_cap_for(talent, level),
             "promote_level_cap_full": level_cap_for(talent, full_level),
+            "train_cost": self.youth_train_cost(youth),
+            "train_cost_10": 10 * self.youth_train_cost(youth),
+            "train_max_steps": youth_plan[0],
+            "train_max_cost": youth_plan[1],
+            "trained_talent": round(youth.get("trained_talent", 0.0), 4),
+            "talent_room": round(self.youth_talent_room(youth), 4),
+            "talent_max_train": YOUTH_TRAIN_TALENT_MAX,
+            "can_train": self.youth_can_improve(youth),
             "talent": round(talent, 3),
             "rarity": rarity,
             "rarity_name": rarity_name(rarity),
@@ -3955,6 +6492,25 @@ class Game:
 
                 changes["crest"] = crest
 
+        if "kit" in data:
+
+            if data["kit"] is None:
+
+                changes["kit"] = None
+
+            else:
+
+                kit = clean_kit(data["kit"])
+
+                if kit is None:
+                    return False, "Las camisetas tienen datos inválidos."
+
+                changes["kit"] = kit
+
+        if changes.get("kit") is None and "kit" in changes:
+            self.club.pop("kit", None)
+            del changes["kit"]
+
         self.club.update(changes)
 
         if name is not None and name != self.club_name:
@@ -4012,7 +6568,11 @@ class Game:
 
             strength = (
                 base
-                * (RIVAL_SPREAD_MIN + (RIVAL_SPREAD_MAX - RIVAL_SPREAD_MIN) * i / (RIVAL_COUNT - 1))
+                * (
+                    RIVAL_SPREAD_MIN
+                    + (RIVAL_SPREAD_MAX - RIVAL_SPREAD_MIN)
+                    * i / (RIVAL_COUNT - 1)
+                )
                 * (0.95 + 0.10 * self.rng.random())
             )
 
@@ -4052,6 +6612,9 @@ class Game:
                 self.season, self.division, team["id"], team["name"]
             )
 
+        for team in teams:
+            team["country"] = self.country_of(team, country, self.division)
+
         fixture = generate_fixture([t["id"] for t in teams])
 
         self.league = {
@@ -4059,7 +6622,8 @@ class Game:
             "fixture": [[list(pair) for pair in r] for r in fixture],
             "round": 0,
             "finished": False,
-            "scorers": {}
+            "scorers": {},
+            "country": country
         }
 
         # Nombre de la categoría según el país de esta temporada
@@ -4073,6 +6637,18 @@ class Game:
 
         self.start_cup()
         self.start_confines()
+
+    def country_of(self, team, league_country, division):
+        """País de un equipo: el guardado o, en partidas viejas, el
+        calculado (sin escribir nada ni tocar el rng)."""
+
+        if team["is_player"]:
+            return self.club["country"]
+
+        if team.get("country"):
+            return team["country"]
+
+        return team_country(team["name"], league_country, division)
 
     def classic_is_unplayed_real(self):
         """True si el clásico es un club real que todavía no jugaste: al
@@ -4160,7 +6736,10 @@ class Game:
 
         league = self.league or {}
 
-        if league.get("label_division") == division and league.get("tier_name"):
+        if (
+            league.get("label_division") == division
+            and league.get("tier_name")
+        ):
             return league["tier_name"]
 
         return DIVISION_NAMES[division]
@@ -4269,6 +6848,429 @@ class Game:
 
         return rows
 
+    # ======================================================
+    # DETALLE DE UN EQUIPO Y FICHAJES A RIVALES
+    # ======================================================
+
+    def rival_state(self):
+        """Fichajes de rivales de esta temporada (se reinicia solo)."""
+
+        state = self.rival_transfers
+
+        if (
+            not isinstance(state, dict)
+            or state.get("season") != self.season
+            or state.get("division") != self.division
+        ):
+            state = {
+                "season": self.season, "division": self.division,
+                "bought": [], "tried": []
+            }
+            self.rival_transfers = state
+
+        return state
+
+    def rival_bought_from(self, team_id):
+        prefix = f"r{team_id}-"
+        return sum(
+            1 for pid in self.rival_state()["bought"]
+            if pid.startswith(prefix)
+        )
+
+    def rival_squad(self, team):
+        """Los 16 de un rival: determinista y cosmético (sin self.rng).
+        Incluye las 3 figuras y gira en torno a la fuerza del equipo."""
+
+        bought = self.rival_bought_from(team["id"])
+        strength = team["strength"] / (1 - RIVAL_BUY_DROP) ** bought
+
+        lean = {
+            "ARQ": team["defense"] / team["strength"],
+            "DEF": team["defense"] / team["strength"],
+            "MED": team["offense"] / team["strength"],
+            "DEL": team["offense"] / team["strength"]
+        }
+
+        rng = private_rng(
+            "squad", self.season, self.division, team["id"], team["name"]
+        )
+
+        figures = list(self.figure_names(team))
+
+        home = self.country_of(
+            team, self.league.get("country") or self.club["country"],
+            self.division
+        )
+
+        slots = [(pos, None) for pos in FORMATION]
+        slots[8] = ("DEL", figures[0])
+        slots[9] = ("DEL", figures[1])
+        slots[5] = ("MED", figures[2])
+        slots += [(pos, None) for pos in RIVAL_SUBS]
+
+        odds = MARKET_ODDS[self.division]
+        taken = set(figures)
+        squad = []
+
+        for index, (position, figure) in enumerate(slots):
+
+            starter = index < len(FORMATION)
+
+            if figure is None:
+                while True:
+                    name = (
+                        FIRST_NAMES[rng.randint(0, len(FIRST_NAMES) - 1)]
+                        + " "
+                        + LAST_NAMES[rng.randint(0, len(LAST_NAMES) - 1)]
+                    )
+                    if name not in taken:
+                        taken.add(name)
+                        break
+            else:
+                name = figure
+
+            roll = rng.random()
+            chosen = max(i for i, chance in enumerate(odds) if chance > 0)
+            accumulated = 0
+
+            for i, chance in enumerate(odds):
+                accumulated += chance
+                if roll < accumulated:
+                    chosen = i
+                    break
+
+            low, high = RARITIES[chosen][2], RARITIES[chosen][3]
+            talent = round(low + (high - low) * rng.random(), 3)
+
+            low_s, high_s = (
+                RIVAL_STARTER_SPREAD if starter else RIVAL_SUB_SPREAD
+            )
+            spread = low_s + (high_s - low_s) * rng.random()
+            target = strength * lean[position] * (1 + spread)
+
+            age = roll_age(name, talent, *AGE_MARKET)
+            trait = roll_trait(name, talent, position)
+
+            player = {
+                "name": name, "position": position, "talent": talent,
+                "trait": trait, "age": age, "level": 1
+            }
+
+            best = None
+
+            for level in range(1, NATURAL_MAX_LEVEL + 1):
+                player["level"] = level
+                gap = abs(self.player_stats(player)["overall"] - target)
+                if best is None or gap < best[0]:
+                    best = (gap, level)
+
+            level = best[1]
+            player["level"] = level
+            stats = self.player_stats(player)
+
+            price = round(
+                player_value(talent, level) * MARKET_AGE_PRICE.get(age, 1.0)
+            )
+
+            if figure is not None:
+                price = round(price * RIVAL_FIGURE_PRICE)
+
+            rarity = rarity_of(talent)
+
+            squad.append({
+                "id": f"r{team['id']}-{index}",
+                "name": name,
+                "position": position,
+                "age": age,
+                "level": level,
+                "level_cap": level_cap_for(talent, level),
+                "talent": talent,
+                "rarity": rarity,
+                "rarity_name": rarity_name(rarity),
+                "ataque": stats["ataque"],
+                "defensa": stats["defensa"],
+                "fisico": stats["fisico"],
+                "overall": stats["overall"],
+                "trait": trait,
+                "trait_name": trait_name(trait),
+                "trait_desc": trait_desc(trait),
+                "starter": starter,
+                "figure": figure is not None,
+                "price": price,
+                **country_fields(guess_country(name, None, home))
+            })
+
+        return squad
+
+    def rival_player_status(self, team, player):
+
+        state = self.rival_state()
+
+        if player["id"] in state["bought"]:
+            return "bought"
+
+        if team.get("classic"):
+            return "locked_classic"
+
+        if player["id"] in state["tried"]:
+            return "rejected"
+
+        return "available"
+
+    def team_detail(self, team_id):
+        """Todo lo que se muestra al tocar un equipo. None si no existe."""
+
+        team = next(
+            (t for t in self.league["teams"] if t["id"] == team_id), None
+        )
+
+        if team is None:
+            return None
+
+        row = next(r for r in self.standings() if r["id"] == team_id)
+        mine = team["is_player"]
+        power = self.team_power()
+
+        if mine:
+            offense, defense, strength = (
+                power["offense"], power["defense"], power["strength"]
+            )
+        else:
+            offense, defense, strength = (
+                team["offense"], team["defense"], team["strength"]
+            )
+
+        # Contra vos
+        h2h = {"played": [], "next": None}
+
+        if not mine:
+
+            for item in self.league.get("h2h", []):
+
+                if team_id not in (item["home"], item["away"]):
+                    continue
+
+                home = item["home"] == 0
+                gf = item["home_goals"] if home else item["away_goals"]
+                gc = item["away_goals"] if home else item["home_goals"]
+
+                h2h["played"].append({
+                    "round": item["round"], "home": home,
+                    "gf": gf, "gc": gc,
+                    "result": "G" if gf > gc else "E" if gf == gc else "P"
+                })
+
+            fixture = self.league["fixture"]
+
+            for number in range(self.league["round"], len(fixture)):
+                for home_id, away_id in fixture[number]:
+                    if {home_id, away_id} == {0, team_id}:
+                        h2h["next"] = {
+                            "round": number + 1, "home": home_id == 0
+                        }
+
+        table = self.league.get("scorers", {})
+        scorers = sorted(
+            (e for e in table.values() if e["team_id"] == team_id),
+            key=lambda e: (-e["goals"], e["name"])
+        )[:5]
+
+        state = self.rival_state()
+
+        if mine:
+            squad = []
+
+            for index, player in enumerate(self.players + self.bench):
+                stats = self.player_stats(player)
+                rarity = rarity_of(player["talent"])
+                squad.append({
+                    "id": player["id"],
+                    "name": player["name"],
+                    "position": player["position"],
+                    "age": player.get("age"),
+                    "level": player["level"],
+                    "level_cap": player.get("level_cap", NATURAL_MAX_LEVEL),
+                    "talent": round(player["talent"], 3),
+                    "rarity": rarity,
+                    "rarity_name": rarity_name(rarity),
+                    "ataque": stats["ataque"],
+                    "defensa": stats["defensa"],
+                    "fisico": stats["fisico"],
+                    "overall": stats["overall"],
+                    "trait": player.get("trait"),
+                    "trait_name": trait_name(player.get("trait")),
+                    "trait_desc": trait_desc(player.get("trait")),
+                    "starter": index < len(self.players),
+                    "figure": False,
+                    "status": "own"
+                })
+        else:
+            squad = []
+
+            for player in self.rival_squad(team):
+
+                status = self.rival_player_status(team, player)
+
+                if status == "bought":
+                    continue
+
+                player["status"] = status
+                player["offers"] = [
+                    {
+                        "tier": key, "name": label, "mult": mult,
+                        "chance": round(chance * 100),
+                        "price": round(player["price"] * mult)
+                    }
+                    for key, label, mult, chance in RIVAL_BID_TIERS
+                ]
+                squad.append(player)
+
+        country_code = self.club_countries().get(team["name"])
+        country_name = next(
+            (c[1] for c in COUNTRIES if c[0] == country_code), None
+        )
+
+        return {
+            "id": team_id,
+            "name": team["name"],
+            "country": country_code,
+            "country_name": country_name,
+            "pos": row["pos"],
+            "pts": row["pts"],
+            "pj": row["pj"], "g": row["g"], "e": row["e"], "p": row["p"],
+            "gf": row["gf"], "gc": row["gc"],
+            "form": list(team.get("form", [])),
+            "strength": round(strength, 1),
+            "offense": round(offense, 1),
+            "defense": round(defense, 1),
+            "mine": {
+                "strength": round(power["strength"], 1),
+                "offense": round(power["offense"], 1),
+                "defense": round(power["defense"], 1)
+            },
+            "league": self.division_label(),
+            "is_player": mine,
+            "is_classic": bool(team.get("classic")),
+            "crest": (
+                None if mine else club_crest(
+                    self.league.get("country") or self.club["country"],
+                    team["name"]
+                )
+            ),
+            "h2h": h2h,
+            "scorers": [
+                {"name": e["name"], "goals": e["goals"]} for e in scorers
+            ],
+            "figures": [] if mine else list(self.figure_names(team)),
+            "squad": squad,
+            "buys_left": max(
+                0, RIVAL_BUYS_PER_SEASON - len(state["bought"])
+            ),
+            "buys_max": RIVAL_BUYS_PER_SEASON,
+            "bench_full": len(self.bench) >= BENCH_SIZE
+        }
+
+    def bid_rival_player(self, team_id, player_id, tier):
+        """Oferta por un jugador de un rival. Se paga solo si aceptan.
+        La tirada usa un generador propio (nunca self.rng)."""
+
+        team = next(
+            (t for t in self.league["teams"] if t["id"] == team_id), None
+        )
+
+        if team is None or team["is_player"]:
+            self.add_message("Ese equipo no vende jugadores.")
+            return False
+
+        spec = next((t for t in RIVAL_BID_TIERS if t[0] == tier), None)
+
+        if spec is None:
+            self.add_message("Oferta inválida.")
+            return False
+
+        player = next(
+            (p for p in self.rival_squad(team) if p["id"] == player_id), None
+        )
+
+        if player is None:
+            self.add_message("Ese jugador no existe.")
+            return False
+
+        state = self.rival_state()
+
+        if player_id in state["bought"]:
+            self.add_message("Ese jugador ya no está en el club.")
+            return False
+
+        if team.get("classic"):
+            self.add_message("El clásico no le vende a vos.")
+            return False
+
+        if player_id in state["tried"]:
+            self.add_message("Rechazó tu oferta.")
+            return False
+
+        if len(state["bought"]) >= RIVAL_BUYS_PER_SEASON:
+            self.add_message(
+                f"Ya fichaste {RIVAL_BUYS_PER_SEASON} jugadores de rivales "
+                f"esta temporada."
+            )
+            return False
+
+        if len(self.bench) >= BENCH_SIZE:
+            self.add_message("Liberá un lugar en el banco.")
+            return False
+
+        price = round(player["price"] * spec[2])
+
+        if self.coins < price:
+            self.add_message("No te alcanzan las monedas.")
+            return False
+
+        roll = private_rng(
+            "bid", self.season, team_id, player_id, tier
+        ).random()
+
+        if roll >= spec[3]:
+            state["tried"].append(player_id)
+            self.add_message(f"{player['name']} rechazó tu oferta.")
+            return False
+
+        self.coins -= price
+        state["bought"].append(player_id)
+
+        for key in ("strength", "offense", "defense"):
+            team[key] *= 1 - RIVAL_BUY_DROP
+
+        self.bench.append({
+            "id": self.next_player_id,
+            "name": player["name"],
+            "position": player["position"],
+            "talent": player["talent"],
+            "level": player["level"],
+            "xp": 0.0,
+            "income_progress": 0.0,
+            "level_cap": level_cap_for(player["talent"], player["level"]),
+            **new_career(
+                player["name"], player["talent"], player["age"],
+                self.season, player["trait"]
+            ),
+            **new_player_stats()
+        })
+
+        self.next_player_id += 1
+
+        self.bump("signings")
+
+        if player["rarity"] == "legend":
+            self.bump("legend_signings")
+
+        self.add_message(
+            f"Fichaste a {player['name']} de {team['name']} por ${price}."
+        )
+
+        return True
+
     def player_position(self):
         for row in self.standings():
             if row["is_player"]:
@@ -4286,6 +7288,11 @@ class Game:
             SCORER_ARQ_WEIGHT if p["position"] == "ARQ"
             else self.player_stats(p)["ataque"]
             for p in self.players
+        ]
+
+        weights = [
+            0 if in_special_training(p) else weight
+            for p, weight in zip(self.players, weights)
         ]
 
         weights = [
@@ -4465,7 +7472,7 @@ class Game:
         def starters(*positions):
             return [
                 p["name"] for p in self.players
-                if p["position"] in positions
+                if slot_position(p) in positions
             ]
 
         if kind in ("chance", "post"):
@@ -4598,6 +7605,157 @@ class Game:
 
         return [item[2] for item in ordered]
 
+    # ==== V33: PARTIDO EN VIVO ====
+
+    def watch_lineup(self):
+        """Los titulares de tu club al momento de jugar (antes del
+        partido: después puede cambiar el plantel)."""
+
+        return [
+            {"id": p["id"], "name": p["name"], "position": slot_position(p)}
+            for p in self.players
+        ]
+
+    def match_timeline(self, lineup):
+        """Línea de tiempo para mirar tu último partido. Se deriva del
+        resultado ya jugado con un generador propio: no toca self.rng,
+        no modifica last_match y no se guarda."""
+
+        match = self.last_match
+
+        if not match or match.get("auto"):
+            return None
+
+        events = match.get("events") or []
+
+        if (
+            not any(e.get("kind") == "kickoff" for e in events)
+            or len(events) > TIMELINE_MAX_EVENTS
+        ):
+            return None
+
+        home_goals = match["home_goals"]
+        away_goals = match["away_goals"]
+
+        rng = private_rng(
+            "tl", self.season, match["competition"], match["round"],
+            match["home"], match["away"], home_goals, away_goals
+        )
+
+        home_share = (
+            (home_goals + NARRATION_HOME_EDGE)
+            / (home_goals + away_goals + NARRATION_HOME_EDGE + 1.0)
+        )
+
+        step = 89.0 / TIMELINE_PHASES
+
+        phases = []
+
+        for index in range(TIMELINE_PHASES):
+
+            minute = round(index * step + rng.uniform(0, step * 0.8))
+
+            phases.append({
+                "m": max(0, min(89, minute)),
+                "side": "home" if rng.random() < home_share else "away",
+                "zone": rng.randint(0, 2)
+            })
+
+        forced = set()
+
+        for event in events:
+
+            kind = event.get("kind")
+            side = event.get("side")
+
+            if kind not in TIMELINE_PLAYS or side is None:
+                continue
+
+            # La que ataca: el arquero que ataja es del otro lado
+            attacker = side
+
+            if kind == "save":
+                attacker = "away" if side == "home" else "home"
+
+            minute = event["minute"]
+
+            free = [i for i in range(len(phases)) if i not in forced]
+
+            index = min(
+                free or range(len(phases)),
+                key=lambda i: abs(phases[i]["m"] - (minute - 1))
+            )
+
+            forced.add(index)
+
+            phases[index] = {
+                "m": max(0, min(phases[index]["m"], minute - 1),
+                         minute - 3),
+                "side": attacker,
+                "zone": 2
+            }
+
+        phases.sort(key=lambda phase: phase["m"])
+
+        def count(kind, side):
+            return sum(
+                1 for e in events
+                if e.get("kind") == kind and e.get("side") == side
+            )
+
+        stats = []
+
+        for side in ("home", "away"):
+
+            other = "away" if side == "home" else "home"
+
+            goals = count("goal", side)
+            suffered = count("save", other)
+
+            shots = (
+                goals + count("chance", side) + count("post", side)
+                + suffered + rng.randint(1, 4)
+            )
+
+            owned = sum(1 for p in phases if p["side"] == side)
+
+            stats.append({
+                "shots": shots,
+                "on_target": goals + suffered,
+                "corners": count("corner", side) + rng.randint(0, 3),
+                "yellows": count("yellow", side),
+                "possession": max(32, min(
+                    68, round(100 * owned / len(phases))
+                ))
+            })
+
+        stats[1]["possession"] = 100 - stats[0]["possession"]
+
+        mine_home = bool(match["player_is_home"])
+
+        plays = timeline_plays(
+            events, phases, lineup or [], "home" if mine_home else "away",
+            {"home": match["home"], "away": match["away"]},
+            private_rng(
+                "tl-plays", self.season, match["competition"],
+                match["round"], match["home"], match["away"],
+                home_goals, away_goals
+            )
+        )
+
+        return {
+            "v": TIMELINE_VERSION,
+            "home": {"name": match["home"], "mine": mine_home},
+            "away": {"name": match["away"], "mine": not mine_home},
+            "formation": self.formation,
+            "lineup": lineup or [],
+            "events": events,
+            "phases": phases,
+            "plays": plays,
+            "stats": stats,
+            "penalties": match.get("penalty_events") or []
+        }
+
     def record_scorers(self, home, away, result):
         """Tabla de goleadores de la liga (todos los partidos)."""
 
@@ -4694,6 +7852,14 @@ class Game:
                     home, away, result, league["round"] + 1
                 )
 
+                league.setdefault("h2h", []).append({
+                    "round": league["round"] + 1,
+                    "home": home["id"],
+                    "away": away["id"],
+                    "home_goals": result["home_goals"],
+                    "away_goals": result["away_goals"]
+                })
+
         self.last_round = round_results
 
         league["round"] += 1
@@ -4738,6 +7904,10 @@ class Game:
         """Partidos y goles de carrera y de la temporada."""
 
         for player in self.players:
+
+            if in_special_training(player):
+                continue
+
             player["matches"] = player.get("matches", 0) + 1
             player["season_matches"] = player.get("season_matches", 0) + 1
 
@@ -4806,8 +7976,7 @@ class Game:
             goal_bonus(mine, theirs, self.division),
             classic
         )
-        reward = base_reward + bonus
-        self.coins += reward
+        reward = self.earn(base_reward + bonus)
 
         self.register_stats(
             result.get("authors", {}).get(
@@ -4815,7 +7984,15 @@ class Game:
             )
         )
 
-        self.count_match(mine, theirs, outcome, reward, classic)
+        self.count_match(
+            mine, theirs, outcome, reward, classic,
+            rival["name"], "Liga", player_is_home
+        )
+
+        self.feed_challenge(
+            self.match_facts(result, player_is_home, mine, theirs, classic)
+            | {"won": outcome == "win"}
+        )
 
         self.last_match = {
             "home": home["name"],
@@ -4985,7 +8162,8 @@ class Game:
                     "key": award["key"], "season": self.season
                 })
 
-            self.coins += award["reward"]
+            self.earn(award["reward"])
+            award["reward"] = self.inc(award["reward"])
 
             if award["key"] == "boot":
                 self.bump("boots")
@@ -5089,8 +8267,9 @@ class Game:
             outcome = "permanece"
             new_division = division
 
-        prize = self.scaled_prize(season_prize(position, division))
-        self.coins += prize
+        prize = self.earn(
+            self.scaled_prize(season_prize(position, division))
+        )
 
         awards = self.compute_awards(position)
 
@@ -5126,10 +8305,50 @@ class Game:
         if self.team_by_id(0)["p"] == 0:
             self.bump("unbeaten_leagues")
 
+        self.push_history(position)
+
+    def push_history(self, position):
+        """Una fila por temporada cerrada (tope HISTORY_CAP). La copa y los
+        Confines se completan después si se juegan más tarde."""
+
+        if self.history and self.history[-1]["season"] == self.season:
+            return
+
+        me = self.team_by_id(0)
+        mine = [
+            e for e in self.league.get("scorers", {}).values()
+            if e["team_id"] == 0
+        ]
+        top = max(mine, key=lambda e: e["goals"]) if mine else None
+
+        won = {
+            t["kind"] for t in self.trophies
+            if t.get("season") == self.season
+        }
+
+        self.history.append({
+            "season": self.season,
+            "era": self.era,
+            "division": self.division,
+            "position": position,
+            "points": me["pts"],
+            "gf": me["gf"],
+            "ga": me["gc"],
+            "scorer": top["name"] if top else None,
+            "scorer_goals": top["goals"] if top else 0,
+            "league": "league" in won,
+            "cup": "cup" in won,
+            "confines": "confines" in won
+        })
+
+        self.history = self.history[-HISTORY_CAP:]
+
     def next_season(self):
 
         if not self.league["finished"] or self.season_result is None:
             return False
+
+        self.complete_season_processes()
 
         outcome = self.season_result["outcome"]
 
@@ -5170,6 +8389,10 @@ class Game:
         self.next_match_at = 0.0
 
         for player in self.all_players():
+            # La temporada que termina queda de referencia (entrenamiento
+            # especial); las partidas viejas no traen estas claves
+            player["last_season_matches"] = player.get("season_matches", 0)
+            player["last_season_goals"] = player.get("season_goals", 0)
             player["season_matches"] = 0
             player["season_goals"] = 0
 
@@ -5187,7 +8410,6 @@ class Game:
         )
 
         return True
-
 
     # ======================================================
     # COPA
@@ -5461,8 +8683,7 @@ class Game:
             goal_bonus(mine, theirs, self.division),
             classic
         )
-        reward = base_reward + bonus
-        self.coins += reward
+        reward = self.earn(base_reward + bonus)
 
         self.register_stats(
             result.get("authors", {}).get(
@@ -5471,11 +8692,17 @@ class Game:
         )
 
         self.count_match(
-            mine, theirs, "win" if advanced else "loss", reward, classic
+            mine, theirs, "win" if advanced else "loss", reward, classic,
+            rival["name"], cup["name"], player_is_home
         )
 
         if advanced:
             self.bump("cup_ties_won")
+
+        self.feed_challenge(
+            self.match_facts(result, player_is_home, mine, theirs, classic)
+            | {"won": advanced, "cup_tie": advanced}
+        )
 
         penalties = None
 
@@ -5609,7 +8836,9 @@ class Game:
                 "rival_strength": round(rival["strength"], 1),
                 "classic": bool(rival.get("classic")),
                 "stage_name": CUP_STAGE_NAMES[stage],
-                "prize": cup_stage_prize(cup, stage, True, cup["division"])
+                "prize": self.inc(
+                    cup_stage_prize(cup, stage, True, cup["division"])
+                )
             }
 
         # La ronda en la que quedaste afuera
@@ -5626,7 +8855,9 @@ class Game:
             "name": cup["name"],
             "status": cup["status"],
             "stage": stage,
-            "stage_name": CUP_STAGE_NAMES[min(stage, len(CUP_STAGE_NAMES) - 1)],
+            "stage_name": CUP_STAGE_NAMES[
+                min(stage, len(CUP_STAGE_NAMES) - 1)
+            ],
             "exit_stage_name": exit_stage_name,
             "champion_name": (
                 None if champion is None
@@ -5636,10 +8867,14 @@ class Game:
             "unlock_round": cup_unlock_rounds(cup)[stage] if alive else None,
             "prizes": {
                 "win": [
-                    cup_stage_prize(cup, i, True, cup["division"])
+                    self.inc(
+                        cup_stage_prize(cup, i, True, cup["division"])
+                    )
                     for i in range(len(CUP_STAGE_NAMES))
                 ],
-                "loss": cup_stage_prize(cup, 0, False, cup["division"])
+                "loss": self.inc(
+                    cup_stage_prize(cup, 0, False, cup["division"])
+                )
             },
             "next_match": next_match,
             "rounds": rounds
@@ -5666,6 +8901,12 @@ class Game:
         })
 
         self.titles += 1
+
+        # La copa o los Confines pueden ganarse con la temporada ya cerrada
+        if kind in ("cup", "confines"):
+            for row in self.history:
+                if row["season"] == self.season:
+                    row[kind] = True
 
         for player in self.all_players():
             player["titles"] = player.get("titles", 0) + 1
@@ -5733,7 +8974,9 @@ class Game:
                 "count": len(confines),
                 "last_season": max(seasons) if seasons else None
             },
-            "recent": [dict(t) for t in reversed(self.trophies[-TROPHY_RECENT:])]
+            "recent": [
+                dict(t) for t in reversed(self.trophies[-TROPHY_RECENT:])
+            ]
         }
 
     # ======================================================
@@ -5754,6 +8997,9 @@ class Game:
             youth["age"] = min(youth["age"] + 1, YOUTH_AGE_CAP)
 
     def due_to_retire(self, player):
+
+        if player.get("eternal"):
+            return False
 
         age = player.get("age")
         retire_age = player.get("retire_age")
@@ -5779,14 +9025,15 @@ class Game:
         player = {
             "id": self.next_player_id,
             "name": name,
-            "position": retiree["position"],
+            "position": slot_position(retiree),
             "talent": EMERGENCY_TALENT,
             "level": level,
             "xp": 0.0,
             "income_progress": 0.0,
             "level_cap": level_cap_for(EMERGENCY_TALENT, level),
             **new_career(name, EMERGENCY_TALENT, EMERGENCY_AGE, self.season),
-            **new_player_stats()
+            **new_player_stats(),
+            "country": guess_country(name, None, self.home_country())
         }
 
         self.next_player_id += 1
@@ -5826,7 +9073,8 @@ class Game:
             "awards": awards,
             "level": player["level"],
             "overall": stats["overall"],
-            "score": matches + 2 * goals + 10 * titles + 15 * awards
+            "score": matches + 2 * goals + 10 * titles + 15 * awards,
+            "country": self.ensure_country(player)
         }
 
         self.hall_of_fame.append(entry)
@@ -5843,6 +9091,7 @@ class Game:
 
         self.coins += value
         self.drop_bids_for(player["id"])
+        self.forget_captain(player["id"])
 
         matches = player.get("matches", 0)
         goals = player.get("goals", 0)
@@ -5879,7 +9128,7 @@ class Game:
 
             names.append(player["name"])
 
-            replacement = self.best_bench_for(player["position"])
+            replacement = self.best_bench_for(slot_position(player))
 
             if replacement is None:
 
@@ -5936,7 +9185,8 @@ class Game:
             {
                 **entry,
                 "rarity_name": rarity_name(entry["rarity"]),
-                "trait_name": trait_name(entry.get("trait"))
+                "trait_name": trait_name(entry.get("trait")),
+                **country_fields(self.ensure_country(entry))
             }
             for entry in self.hall_of_fame
         ]
@@ -6080,7 +9330,7 @@ class Game:
     def bid_needs_replacement(self, player):
         return (
             self.is_starter(player["id"])
-            and self.best_bench_for(player["position"]) is None
+            and self.best_bench_for(slot_position(player)) is None
         )
 
     def accept_bid(self, bid_id):
@@ -6102,7 +9352,7 @@ class Game:
 
         if self.is_starter(player["id"]):
 
-            replacement = self.best_bench_for(player["position"])
+            replacement = self.best_bench_for(slot_position(player))
 
             if replacement is None:
                 self.add_message(
@@ -6122,6 +9372,7 @@ class Game:
 
         self.coins += bid["amount"]
         self.drop_bids_for(player["id"])
+        self.forget_captain(player["id"])
 
         if replacement is None:
             self.add_message(
@@ -6176,7 +9427,8 @@ class Game:
                 "is_starter": self.is_starter(player["id"]),
                 "age": player.get("age"),
                 "trait": player.get("trait"),
-                "trait_name": trait_name(player.get("trait"))
+                "trait_name": trait_name(player.get("trait")),
+                **country_fields(self.ensure_country(player))
             },
             "sell_value": sell_value(player["talent"], player["level"]),
             "needs_replacement": self.bid_needs_replacement(player)
@@ -6203,7 +9455,52 @@ class Game:
 
         self.feed_objectives(key, amount)
 
-    def count_match(self, mine, theirs, outcome, reward, classic):
+    def update_records(self, mine, theirs, outcome, rival, competition,
+                       player_is_home):
+        """Récords del club: goleada a favor y en contra, partido con más
+        goles propios y racha de victorias. No toca self.rng."""
+
+        records = self.records
+
+        match = {
+            "season": self.season, "competition": competition,
+            "rival": rival, "mine": mine, "theirs": theirs,
+            "home": player_is_home
+        }
+
+        best = records["biggest_win"]
+
+        if mine > theirs and (
+            best is None
+            or (mine - theirs, mine)
+            > (best["mine"] - best["theirs"], best["mine"])
+        ):
+            records["biggest_win"] = dict(match)
+
+        worst = records["worst_loss"]
+
+        if theirs > mine and (
+            worst is None
+            or (theirs - mine, theirs)
+            > (worst["theirs"] - worst["mine"], worst["theirs"])
+        ):
+            records["worst_loss"] = dict(match)
+
+        top = records["top_score_match"]
+
+        if mine > 0 and (top is None or mine > top["mine"]):
+            records["top_score_match"] = dict(match)
+
+        if outcome == "win":
+            records["streak"] += 1
+            records["best_streak"] = max(
+                records["best_streak"], records["streak"]
+            )
+        else:
+            records["streak"] = 0
+
+    def count_match(self, mine, theirs, outcome, reward, classic,
+                    rival="", competition="league", player_is_home=True):
         """Un partido de tu club (liga, copa o Confines) en los contadores."""
 
         self.bump("matches")
@@ -6225,6 +9522,10 @@ class Game:
 
         self.bump("match_coins", reward)
 
+        self.update_records(
+            mine, theirs, outcome, rival, competition, player_is_home
+        )
+
         self.track_sponsor(outcome == "win")
 
     def effect_mult(self, key, player_id=None):
@@ -6238,7 +9539,10 @@ class Game:
             if effect["key"] != key:
                 continue
 
-            if effect["player_id"] is not None and effect["player_id"] != player_id:
+            if (
+                effect["player_id"] is not None
+                and effect["player_id"] != player_id
+            ):
                 continue
 
             mult *= effect["value"]
@@ -6300,7 +9604,7 @@ class Game:
 
             if effect["value"] >= EVENT_SPONSOR_WINS:
 
-                prize = EVENT_SPONSOR_PRIZE * self.win_unit()
+                prize = self.inc(EVENT_SPONSOR_PRIZE * self.win_unit())
 
                 self.coins += prize
                 self.effects.remove(effect)
@@ -6349,7 +9653,7 @@ class Game:
 
         if key == "train":
             return any(
-                p["level"] < p.get("level_cap", MAX_LEVEL)
+                p["level"] < p.get("level_cap", NATURAL_MAX_LEVEL)
                 for p in self.players
             )
 
@@ -6398,17 +9702,144 @@ class Game:
             "day": day,
             "items": items,
             "bonus_reward": round(OBJ_BONUS * unit),
-            "bonus_claimed": False
+            "bonus_claimed": False,
+            "challenge": self.build_challenge(day)
         }
+
+    def challenge_eligible(self, key):
+
+        if key == "cup":
+            return self.cup is not None and self.cup["status"] == "alive"
+
+        if key == "classic":
+
+            league = self.league
+
+            if league is None or league["finished"]:
+                return False
+
+            classic_ids = {
+                t["id"] for t in league["teams"] if t.get("classic")
+            }
+
+            return any(
+                (a == 0 and b in classic_ids) or (b == 0 and a in classic_ids)
+                for pairs in league["fixture"][league["round"]:]
+                for a, b in pairs
+            )
+
+        return True
+
+    def build_challenge(self, day):
+        """El desafío del día: uno solo, sorteo propio (día y era), así que
+        no toca self.rng. Paga lo de ganar CHALLENGE_REWARD partidos."""
+
+        rng = private_rng("chal", day, self.era)
+
+        pool = [c for c in CHALLENGES if self.challenge_eligible(c[0])]
+
+        key = pool[rng.randint(0, len(pool) - 1)][0]
+
+        return {
+            "key": key,
+            "target": 1,
+            "progress": 0,
+            "reward": round(OBJ_CHALLENGE_REWARD * self.win_unit()),
+            "claimed": False
+        }
+
+    def match_facts(self, result, player_is_home, mine, theirs, classic):
+        """Lo que pasó en un partido de tu club, para el desafío del día."""
+
+        mine_side = "home" if player_is_home else "away"
+        mine_n = theirs_n = 0
+        trailed = False
+
+        for event in result.get("events", []):
+
+            if event.get("kind", "goal") != "goal":
+                continue
+
+            if event.get("side") == mine_side:
+                mine_n += 1
+            else:
+                theirs_n += 1
+
+            if theirs_n > mine_n:
+                trailed = True
+
+        authors = result.get("authors", {}).get(mine_side, [])
+
+        return {
+            "win": mine > theirs,
+            "away": not player_is_home,
+            "mine": mine,
+            "clean": theirs == 0,
+            "comeback": trailed and mine > theirs,
+            "brace": any(authors.count(a) >= 2 for a in set(authors)),
+            "classic": classic,
+            "won": mine > theirs,
+            "cup_tie": False
+        }
+
+    def feed_challenge(self, facts):
+        """Cumple el desafío del día si el partido lo cumplió."""
+
+        challenge = (self.objectives or {}).get("challenge")
+
+        if challenge is None or challenge["progress"] >= challenge["target"]:
+            return
+
+        key = challenge["key"]
+
+        done = {
+            "away_clean": facts["win"] and facts["away"] and facts["clean"],
+            "comeback": facts["comeback"],
+            "brace": facts["brace"],
+            "four": facts["mine"] >= 4,
+            "classic": facts["classic"] and facts["won"],
+            "cup": facts["cup_tie"]
+        }[key]
+
+        if done:
+            challenge["progress"] = challenge["target"]
+
+    def claim_challenge(self):
+
+        challenge = (self.objectives or {}).get("challenge")
+
+        if challenge is None:
+            self.add_message("No hay desafío para cobrar.")
+            return False
+
+        if challenge["claimed"]:
+            self.add_message("Ya cobraste el desafío del día.")
+            return False
+
+        if challenge["progress"] < challenge["target"]:
+            self.add_message("Todavía no cumpliste el desafío del día.")
+            return False
+
+        challenge["claimed"] = True
+        reward = self.inc(challenge["reward"])
+        self.coins += reward
+
+        self.bump("objectives_done")
+
+        self.add_message(f"Desafío cumplido: +${reward}.")
+
+        return True
 
     def update_objectives(self, now):
         """Al final de cada tick: si cambió el día, objetivos nuevos (lo que
-        no cobraste se pierde)."""
+        no cobraste se pierde). Las partidas viejas reciben su desafío."""
 
         day = self.objective_day(now)
 
         if self.objectives is None or self.objectives["day"] != day:
             self.objectives = self.build_objectives(day)
+        elif "challenge" not in self.objectives:
+            self.objectives["challenge"] = self.build_challenge(day)
 
     def feed_objectives(self, key, amount):
 
@@ -6445,11 +9876,12 @@ class Game:
             return False
 
         item["claimed"] = True
-        self.coins += item["reward"]
+        reward = self.inc(item["reward"])
+        self.coins += reward
 
         self.bump("objectives_done")
 
-        self.add_message(f"Objetivo cumplido: +${item['reward']}.")
+        self.add_message(f"Objetivo cumplido: +${reward}.")
 
         return True
 
@@ -6471,11 +9903,10 @@ class Game:
             return False
 
         self.objectives["bonus_claimed"] = True
-        self.coins += self.objectives["bonus_reward"]
+        bonus = self.inc(self.objectives["bonus_reward"])
+        self.coins += bonus
 
-        self.add_message(
-            f"¡Los tres objetivos del día! +${self.objectives['bonus_reward']}."
-        )
+        self.add_message(f"¡Los tres objetivos del día! +${bonus}.")
 
         return True
 
@@ -6486,6 +9917,7 @@ class Game:
         if objectives is None:
             return {
                 "items": [],
+                "challenge": None,
                 "bonus": {"reward": 0, "available": False, "claimed": False},
                 "resets_in": 0
             }
@@ -6502,21 +9934,97 @@ class Game:
                 "text": count_text(template[1], item["target"]),
                 "progress": min(item["progress"], item["target"]),
                 "target": item["target"],
-                "reward": item["reward"],
+                "reward": self.inc(item["reward"]),
                 "done": item["progress"] >= item["target"],
                 "claimed": item["claimed"]
             })
 
         next_day_at = (objectives["day"] + 1) * 86400 - OBJ_DAY_OFFSET
 
+        challenge = objectives.get("challenge")
+
+        if challenge is not None:
+            challenge = {
+                "key": challenge["key"],
+                "text": next(
+                    c[1] for c in CHALLENGES if c[0] == challenge["key"]
+                ),
+                "progress": min(challenge["progress"], challenge["target"]),
+                "target": challenge["target"],
+                "reward": self.inc(challenge["reward"]),
+                "done": challenge["progress"] >= challenge["target"],
+                "claimed": challenge["claimed"]
+            }
+
         return {
+            "challenge": challenge,
             "items": items,
             "bonus": {
-                "reward": objectives["bonus_reward"],
+                "reward": self.inc(objectives["bonus_reward"]),
                 "available": self.objective_bonus_ready(),
                 "claimed": objectives["bonus_claimed"]
             },
             "resets_in": max(0, next_day_at - now)
+        }
+
+    # ======================================================
+    # RÉCORDS E HISTORIA (V40)
+    # ======================================================
+
+    def records_view(self):
+        """Récords, goleadores y apariciones de siempre (de los jugadores
+        del club y del Salón de la Fama) y las temporadas cerradas."""
+
+        def person(entry, active):
+            return {
+                "name": entry["name"],
+                "position": entry.get("position"),
+                "goals": entry.get("goals", 0),
+                "matches": entry.get("matches", 0),
+                "active": active,
+                **country_fields(self.ensure_country(entry))
+            }
+
+        people = [person(p, True) for p in self.all_players()]
+        people += [person(e, False) for e in self.hall_of_fame]
+
+        scorers = sorted(
+            (p for p in people if p["goals"] > 0),
+            key=lambda p: (-p["goals"], p["matches"], p["name"])
+        )
+        appearances = sorted(
+            (p for p in people if p["matches"] > 0),
+            key=lambda p: (-p["matches"], -p["goals"], p["name"])
+        )
+
+        def match(saved):
+            return None if saved is None else dict(saved)
+
+        records = self.records
+        stats = self.stats
+
+        return {
+            "totals": {
+                key: stats[key] for key in (
+                    "matches", "wins", "draws", "losses", "goals_for",
+                    "goals_against", "clean_sheets", "classic_wins"
+                )
+            },
+            "biggest_win": match(records["biggest_win"]),
+            "worst_loss": match(records["worst_loss"]),
+            "top_score_match": match(records["top_score_match"]),
+            "best_streak": records["best_streak"],
+            "streak": records["streak"],
+            "scorers": scorers[:RECORDS_TOP],
+            "appearances": appearances[:5],
+            "seasons": [
+                {
+                    **row,
+                    "division_name": DIVISION_NAMES[row["division"]]
+                }
+                for row in reversed(self.history)
+            ],
+            "cap": HISTORY_CAP
         }
 
     # ======================================================
@@ -6556,7 +10064,9 @@ class Game:
         return 0
 
     def achievement_reward(self, tier):
-        return ACH_REWARD[min(tier, len(ACH_REWARD) - 1)] * self.win_unit()
+        return self.inc(
+            ACH_REWARD[min(tier, len(ACH_REWARD) - 1)] * self.win_unit()
+        )
 
     def claim_achievement(self, key):
         """Cobra el próximo escalón alcanzado del logro (de a uno)."""
@@ -6636,6 +10146,14 @@ class Game:
         if self.objective_bonus_ready():
             total += 1
 
+        challenge = (self.objectives or {}).get("challenge")
+
+        if (
+            challenge is not None and not challenge["claimed"]
+            and challenge["progress"] >= challenge["target"]
+        ):
+            total += 1
+
         return total
 
     # ======================================================
@@ -6697,7 +10215,7 @@ class Game:
                 "Los socios juntaron plata para el club. ¿En qué la usás?",
                 [
                     {"key": "plata", "label": "Plata", "cost": 0,
-                     "detail": f"+${EVENT_DONATION_COINS * w}"},
+                     "detail": f"+${self.inc(EVENT_DONATION_COINS * w)}"},
                     {"key": "pibes", "label": "Para los pibes", "cost": 0,
                      "detail": "Todo el plantel gana "
                                f"{round(EVENT_DONATION_XP * 100)}% de la XP "
@@ -6711,7 +10229,7 @@ class Game:
                 "Desafío del sponsor",
                 f"Ganá {EVENT_SPONSOR_WINS} de los próximos "
                 f"{EVENT_SPONSOR_MATCHES} partidos y te pagan "
-                f"${EVENT_SPONSOR_PRIZE * w}.",
+                f"${self.inc(EVENT_SPONSOR_PRIZE * w)}.",
                 [
                     {"key": "acepto", "label": "Acepto", "cost": 0,
                      "detail": "Si no llegás, no pasa nada."},
@@ -6772,7 +10290,7 @@ class Game:
             "Un ojeador conoce a un pibe y te pasa el dato.",
             [
                 {"key": "plata", "label": "Plata", "cost": 0,
-                 "detail": f"+${EVENT_TIP_COINS * w}"},
+                 "detail": f"+${self.inc(EVENT_TIP_COINS * w)}"},
                 {"key": "dato", "label": "Seguir el dato", "cost": 0,
                  "detail": "Una búsqueda gratis, de cualquier posición."}
             ],
@@ -6780,7 +10298,8 @@ class Game:
         )
 
     def create_event(self, rng):
-        """Sortea un evento con el generador que le pasan (no toca self.rng)."""
+        """Sortea un evento con el generador que le pasan (no toca
+        self.rng)."""
 
         keys = self.event_candidates()
 
@@ -6905,23 +10424,27 @@ class Game:
         if key == "tv" and choice_key == "dale":
 
             self.add_effect("tv", 1, 2.0)
-            self.add_message("El próximo partido sale por la tele: paga doble.")
+            self.add_message(
+                "El próximo partido sale por la tele: paga doble."
+            )
 
         elif key == "donation" and choice_key == "plata":
 
-            self.coins += EVENT_DONATION_COINS * w
-            self.add_message(
-                f"Los socios donaron ${EVENT_DONATION_COINS * w}."
-            )
+            gift = self.inc(EVENT_DONATION_COINS * w)
+            self.coins += gift
+            self.add_message(f"Los socios donaron ${gift}.")
 
         elif key == "donation":
 
             for member in self.all_players():
                 self.add_xp(
-                    member, round(EVENT_DONATION_XP * xp_needed(member["level"]))
+                    member,
+                    round(EVENT_DONATION_XP * xp_needed(member["level"]))
                 )
 
-            self.add_message("La colecta fue para los pibes: todos ganaron XP.")
+            self.add_message(
+                "La colecta fue para los pibes: todos ganaron XP."
+            )
 
         elif key == "sponsor" and choice_key == "acepto":
 
@@ -6979,8 +10502,9 @@ class Game:
 
         elif key == "tip" and choice_key == "plata":
 
-            self.coins += EVENT_TIP_COINS * w
-            self.add_message(f"El dato valía ${EVENT_TIP_COINS * w}.")
+            tip = self.inc(EVENT_TIP_COINS * w)
+            self.coins += tip
+            self.add_message(f"El dato valía ${tip}.")
 
         elif key == "tip":
 
@@ -7077,10 +10601,14 @@ class Game:
             offense = strength * (0.92 + 0.16 * rng.random())
             defense = strength * (0.92 + 0.16 * rng.random())
 
-            team = new_team_record(i + 1, name, False, strength, offense, defense)
+            team = new_team_record(
+                i + 1, name, False, strength, offense, defense
+            )
             team["scorers"] = rival_figures(
                 self.season, self.division, i + 1, name
             )
+
+            team["country"] = team_country(name, "AR", 1)
 
             teams.append(team)
 
@@ -7117,7 +10645,9 @@ class Game:
             "every": CONFINES_EVERY,
             "edition": edition,
             "seasons_to_next": seasons_to_next,
-            "qualified": bool(self.confines_ticket) or self.confines is not None,
+            "qualified": (
+                bool(self.confines_ticket) or self.confines is not None
+            ),
             "unlock_rounds": list(CONFINES_UNLOCK),
             "glory": CONFINES_GLORY,
             "cup": (
@@ -7271,8 +10801,15 @@ class Game:
         self.gloria += gain
         self.bump("refounds")
 
-        self.coins = START_COINS + GLORY_COINS_STEP * self.glory_level("herencia")
+        self.coins = (
+            START_COINS
+            + GLORY_COINS_STEP * self.glory_level("herencia")
+        )
         self.coin_buffer = 0.0
+
+        # Refundar perdona los préstamos
+        self.loans = []
+        self.loan_buffer = 0.0
 
         staff = self.facilities["staff"] if self.glory_level("cuerpo") else 0
 
@@ -7284,6 +10821,7 @@ class Game:
         self.next_player_id = len(self.players) + 1
         self.bench = []
         self.formation = DEFAULT_FORMATION
+        self.captain_id = None
 
         if kept is not None:
             self.keep_idol(kept)
@@ -7299,6 +10837,7 @@ class Game:
         self.event_gap = 0
         self.confines = None
         self.confines_ticket = False
+        self.rival_transfers = None
         self.division = self.start_division()
         self.top_seasons = 0
         self.era_top_seasons = 0
@@ -7315,6 +10854,7 @@ class Game:
             "hall": len(self.hall_of_fame)
         }
 
+        self.rival_transfers = None
         self.start_season()
         self.schedule_auto(self.last_tick)
         self.resolve_waits()
@@ -7339,6 +10879,10 @@ class Game:
         index = min(same, key=lambda i: self.players[i]["talent"])
 
         idol["id"] = self.players[index]["id"]
+        idol["age"] = IDOL_AGE
+        idol["eternal"] = True
+        idol["retire_age"] = None
+        idol.pop("played_as", None)
         idol["level"] = 1
         idol["xp"] = 0.0
         idol["income_progress"] = 0.0
@@ -7377,7 +10921,9 @@ class Game:
             "upgrades": upgrades,
             "can_keep": self.glory_level("idolo") >= 1,
             "word": REFOUND_WORD,
-            "era_top_seasons": self.era_top_seasons
+            "era_top_seasons": self.era_top_seasons,
+            "income_mult": self.income_mult(),
+            "era_income_mult": ERA_INCOME_MULT
         }
 
     # ======================================================
@@ -7438,19 +10984,31 @@ class Game:
                 "defense": round(power["defense"], 1),
                 "strength": round(power["strength"], 1)
             },
+            "motivations_left": max(
+                0, MOTIVATE_PER_MATCH - self.motivations_used
+            ),
+            "motivate_limit": MOTIVATE_PER_MATCH,
             "idle_xp_per_sec": self.xp_rate(),
             "xp_multiplier": gym_multiplier(self.facilities["gym"]),
-            "coins_per_sec": self.coins_per_sec(),
+            "coins_per_sec": self.inc(self.coins_per_sec()),
             "coin_buffer": round(self.coin_buffer, 3),
             "income": self.income_summary(),
+            "loans": self.loans_view(),
             "players": players,
             "bench": bench,
             "capped_starters": sum(1 for p in players if p["capped"]),
+            "training_starters": sum(
+                1 for p in players if p["in_special_training"]
+            ),
             "bench_size": BENCH_SIZE,
             "tactics": self.tactics_view(),
+            "best_xi_gain": self.best_xi_gain(),
             "retiring": self.retiring_view(),
             "hall_of_fame": self.hall_view(),
             "hall_max": HALL_MAX,
+            "captain_id": self.captain_id,
+            "chemistry": self.chemistry_view(),
+            "legend_coach": self.coach_view(),
             "bids": [self.bid_view(b) for b in self.bids],
             "facilities": [self.facility_view(k) for k in FACILITY_ORDER],
             "market": {
@@ -7494,6 +11052,7 @@ class Game:
             "confines": self.confines_view(now),
             "prestige": self.prestige_view(),
             "stats": dict(self.stats),
+            "records": self.records_view(),
             "cooldown_remaining": max(0, self.next_match_at - now),
             "last_match": self.last_match,
             "last_round": self.last_round,
@@ -7509,9 +11068,107 @@ class Game:
                 "shapes": list(CREST_SHAPES),
                 "patterns": len(CREST_PATTERNS),
                 "emblems": list(CREST_EMBLEMS),
-                "colors": CREST_COLOR_COUNT
-            }
+                "colors": CREST_COLOR_COUNT,
+                "max_stars": CREST_MAX_STARS,
+                "ribbons": list(CREST_RIBBONS),
+                "wreaths": list(CREST_WREATHS),
+                "name_texts": list(CREST_NAME_TEXTS),
+                "toppers": list(CREST_TOPPERS),
+                "borders": list(CREST_BORDERS),
+                "text_max": CREST_TEXT_MAX,
+                "year_min": CREST_YEAR_MIN,
+                "year_max": CREST_YEAR_MAX
+            },
+            "club_crests": self.club_crests(),
+            "club_countries": self.club_countries()
         }
+
+    def club_crests(self):
+        """Escudos de identidad de los rivales de esta temporada:
+        {nombre: escudo}. Solo los clubes con escudo propio; el resto
+        usa el automático del cliente."""
+
+        country = self.league.get("country") or self.club["country"]
+        names = [t["name"] for t in self.league["teams"]]
+
+        if self.cup is not None:
+            names += [t["name"] for t in self.cup.get("teams") or []]
+
+        if self.confines is not None:
+            names += [t["name"] for t in self.confines.get("teams") or []]
+
+        if self.classic:
+            names.append(self.classic["name"])
+
+        result = {}
+
+        for name in names:
+
+            if name == self.club_name or name in result:
+                continue
+
+            spec = club_crest(country, name)
+
+            if spec is not None:
+                result[name] = spec
+
+        return result
+
+    def club_countries(self):
+        """País de cada club que aparece (liga, copa, Confines, últimos
+        resultados): {nombre: código}. Solo lectura."""
+
+        league_country = self.league.get("country") or self.club["country"]
+        result = {}
+
+        for team in self.league["teams"]:
+            result[team["name"]] = self.country_of(
+                team, league_country, self.division
+            )
+
+        if self.confines is not None:
+            for team in self.confines.get("teams") or []:
+                result.setdefault(
+                    team["name"], team.get("country")
+                    or team_country(team["name"], "AR", 1)
+                )
+
+        extra = [r["home"] for r in self.last_round]
+        extra += [r["away"] for r in self.last_round]
+
+        if self.last_match:
+            extra += [self.last_match["home"], self.last_match["away"]]
+
+        if self.classic:
+            extra.append(self.classic["name"])
+
+        for name in extra:
+            if name not in result:
+                result[name] = (
+                    self.club["country"] if name == self.club_name
+                    else team_country(name, league_country, self.division)
+                )
+
+        result[self.club_name] = self.club["country"]
+
+        return result
+
+    def scorer_country(self, entry, by_id):
+        """Nacionalidad de un goleador: la de su plantel si es tuyo, si
+        no la misma deducción que usa el plantel rival."""
+
+        if entry["team_id"] == 0:
+            for player in self.all_players():
+                if player["name"] == entry["name"]:
+                    return self.ensure_country(player)
+
+        team = by_id[entry["team_id"]]
+        home = self.country_of(
+            team, self.league.get("country") or self.club["country"],
+            self.division
+        )
+
+        return guess_country(entry["name"], None, home)
 
     def scorers_view(self):
         """Top 10 de goleadores de la liga y tu mejor goleador."""
@@ -7531,7 +11188,8 @@ class Game:
                 "team_id": entry["team_id"],
                 "club": by_id[entry["team_id"]]["name"],
                 "goals": entry["goals"],
-                "mine": entry["team_id"] == 0
+                "mine": entry["team_id"] == 0,
+                **country_fields(self.scorer_country(entry, by_id))
             }
             for index, entry in enumerate(ordered)
         ]
@@ -7597,7 +11255,8 @@ class Game:
             "country": country[0],
             "country_name": country[1],
             "flag": copy.deepcopy(country[2]),
-            "crest": copy.deepcopy(self.club["crest"])
+            "crest": copy.deepcopy(self.club["crest"]),
+            "kit": copy.deepcopy(self.club.get("kit"))
         }
 
     # ======================================================
@@ -7669,6 +11328,8 @@ class Game:
             "award_log": [dict(a) for a in self.award_log],
             "formation": self.formation,
             "style": self.style,
+            "motivations_used": self.motivations_used,
+            "strength_glory_era": self.strength_glory_era,
             "hall_of_fame": [dict(e) for e in self.hall_of_fame],
             "bids": [dict(b) for b in self.bids],
             "next_bid_id": self.next_bid_id,
@@ -7676,6 +11337,11 @@ class Game:
             "messages": list(self.messages),
             "facilities": dict(self.facilities),
             "coin_buffer": round(self.coin_buffer, 3),
+            "loans": [
+                dict(x, paid=round(x["paid"], 4)) for x in self.loans
+            ],
+            "next_loan_id": self.next_loan_id,
+            "loan_buffer": round(self.loan_buffer, 4),
             "bench": bench,
             "next_player_id": self.next_player_id,
             "market": [dict(o) for o in self.market],
@@ -7696,11 +11362,16 @@ class Game:
             "next_event_id": self.next_event_id,
             "confines": copy.deepcopy(self.confines),
             "confines_ticket": self.confines_ticket,
+            "rival_transfers": copy.deepcopy(self.rival_transfers),
             "gloria": self.gloria,
             "glory_upgrades": dict(self.glory_upgrades),
             "era": self.era,
             "era_start": dict(self.era_start),
-            "era_top_seasons": self.era_top_seasons
+            "era_top_seasons": self.era_top_seasons,
+            "records": copy.deepcopy(self.records),
+            "history": copy.deepcopy(self.history),
+            "captain_id": self.captain_id,
+            "legend_coach": copy.deepcopy(self.legend_coach)
         }
 
     @classmethod
@@ -7755,6 +11426,13 @@ class Game:
             for key in FACILITY_ORDER
         }
         game.coin_buffer = data["coin_buffer"]
+        game.loans = cls.sanitize_loans(data.get("loans"))
+        game.next_loan_id = max(
+            [int(data.get("next_loan_id", 1) or 1)]
+            + [x["id"] + 1 for x in game.loans]
+        )
+        game.loan_buffer = float(data.get("loan_buffer", 0.0) or 0.0)
+        game.loan_withheld = 0.0
         game.next_player_id = data["next_player_id"]
         game.market = [dict(o) for o in data["market"]]
         game.market_matches_left = data["market_matches_left"]
@@ -7781,6 +11459,16 @@ class Game:
         game.bids = copy.deepcopy(data["bids"])
         game.next_bid_id = data["next_bid_id"]
         game.match_count = data["match_count"]
+        used = data.get("motivations_used", 0)
+        game.motivations_used = (
+            used if isinstance(used, int) and not isinstance(used, bool)
+            and 0 <= used <= MOTIVATE_PER_MATCH else 0
+        )
+        era_paid = data.get("strength_glory_era", 0)
+        game.strength_glory_era = (
+            era_paid if isinstance(era_paid, int)
+            and not isinstance(era_paid, bool) and era_paid >= 0 else 0
+        )
         game.last_retired = []
         game.stats = copy.deepcopy(data["stats"])
         game.effects = copy.deepcopy(data["effects"])
@@ -7792,11 +11480,16 @@ class Game:
         game.next_event_id = data["next_event_id"]
         game.confines = copy.deepcopy(data["confines"])
         game.confines_ticket = data["confines_ticket"]
+        game.rival_transfers = copy.deepcopy(data.get("rival_transfers"))
         game.gloria = data["gloria"]
         game.glory_upgrades = copy.deepcopy(data["glory_upgrades"])
         game.era = data["era"]
         game.era_start = copy.deepcopy(data["era_start"])
         game.era_top_seasons = data["era_top_seasons"]
+        game.records = clean_records(data.get("records"))
+        game.history = clean_history(data.get("history"))
+        game.legend_coach = clean_legend_coach(data.get("legend_coach"))
+        game.captain_id = data.get("captain_id")
         game.next_offer_id = data["next_offer_id"]
         game.searches = []
         game.next_search_id = data["next_search_id"]
@@ -7823,6 +11516,14 @@ class Game:
             player["income_progress"] = min(
                 1.0, max(0.0, float(player.get("income_progress", 0.0)))
             )
+            try:
+                frac = float(player.get("income_frac", 0.0))
+            except (TypeError, ValueError):
+                frac = 0.0
+
+            if "income_frac" in player or frac:
+                player["income_frac"] = min(1.0, max(0.0, frac))
+
             player.setdefault(
                 "level_cap",
                 level_cap_for(player["talent"], player["level"])
@@ -7833,6 +11534,21 @@ class Game:
 
         if len(game.players) != len(FORMATION):
             raise ValueError("Plantel inválido en el guardado.")
+
+        # V41: capitán y puestos secundarios (opcionales, se sanean)
+        if (
+            isinstance(game.captain_id, bool)
+            or not isinstance(game.captain_id, int)
+            or game.find_player(game.captain_id) is None
+        ):
+            game.captain_id = None
+
+        for player in game.bench:
+            player.pop("played_as", None)
+
+        for player in game.players:
+            if player.get("played_as") != secondary_position(player):
+                player.pop("played_as", None)
 
         game.validate_v6()
         game.validate_v7()
@@ -7873,6 +11589,8 @@ class Game:
             for offer in search["offers"]:
                 offer.setdefault("frozen", False)
 
+        game.ensure_all_countries()
+
         return game
 
     @staticmethod
@@ -7907,6 +11625,11 @@ class Game:
 
         club["crest"] = clean_crest(saved.get("crest"))
 
+        kit = clean_kit(saved.get("kit"))
+
+        if kit is not None:
+            club["kit"] = kit
+
         return club
 
     def validate_v9(self):
@@ -7921,7 +11644,10 @@ class Game:
             return is_int(value) and value >= 0
 
         def number(value):
-            return isinstance(value, (int, float)) and not isinstance(value, bool)
+            return (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            )
 
         # Contadores
         saved = self.stats if isinstance(self.stats, dict) else {}
@@ -7931,13 +11657,19 @@ class Game:
             for key in STAT_KEYS
         }
 
-        if not is_int(self.best_division) or self.best_division not in DIVISION_NAMES:
+        if (
+            not is_int(self.best_division)
+            or self.best_division not in DIVISION_NAMES
+        ):
             self.best_division = self.division
 
         self.best_division = min(self.best_division, self.division)
 
         # Logros
-        saved = self.achievements if isinstance(self.achievements, dict) else {}
+        saved = (
+            self.achievements
+            if isinstance(self.achievements, dict) else {}
+        )
 
         self.achievements = {
             key: min(saved[key], len(tiers))
@@ -7945,7 +11677,8 @@ class Game:
             if count(saved.get(key)) and saved[key] > 0
         }
 
-        # Objetivos del día: si la forma no cierra se rehacen en el próximo tick
+        # Objetivos del día: si la forma no cierra se rehacen en el
+        # próximo tick
         objectives = self.objectives
 
         valid = (
@@ -7969,6 +11702,20 @@ class Game:
 
         if not valid:
             self.objectives = None
+        else:
+
+            # V40: el desafío es opcional; si viene roto se rehace en el tick
+            challenge = objectives.get("challenge")
+
+            if challenge is not None and not (
+                isinstance(challenge, dict)
+                and challenge.get("key") in CHALLENGE_KEYS
+                and count(challenge.get("target")) and challenge["target"] > 0
+                and count(challenge.get("progress"))
+                and count(challenge.get("reward"))
+                and isinstance(challenge.get("claimed"), bool)
+            ):
+                del objectives["challenge"]
 
         # Efectos
         self.effects = [
@@ -8036,7 +11783,10 @@ class Game:
         # Copa de los Confines
         if self.confines is not None:
 
-            teams = self.confines.get("teams") if isinstance(self.confines, dict) else None
+            teams = (
+                self.confines.get("teams")
+                if isinstance(self.confines, dict) else None
+            )
 
             valid = (
                 self.cup_shape_ok(self.confines)
@@ -8060,7 +11810,9 @@ class Game:
             )
 
             if not valid:
-                raise ValueError("Copa de los Confines inválida en el guardado.")
+                raise ValueError(
+                    "Copa de los Confines inválida en el guardado."
+                )
 
         if not isinstance(self.confines_ticket, bool):
             self.confines_ticket = False
@@ -8069,7 +11821,10 @@ class Game:
         if not count(self.gloria):
             self.gloria = 0
 
-        saved = self.glory_upgrades if isinstance(self.glory_upgrades, dict) else {}
+        saved = (
+            self.glory_upgrades
+            if isinstance(self.glory_upgrades, dict) else {}
+        )
 
         self.glory_upgrades = {
             key: min(saved[key], spec[3])
@@ -8120,10 +11875,15 @@ class Game:
                     player["name"], player["talent"], *AGE_LEGACY
                 )
 
-            if not is_int(player["age"]) or not 15 <= player["age"] <= 45:
+            eternal = player.get("eternal") is True
+            low, high = (IDOL_AGE, 999) if eternal else (15, 45)
+
+            if not is_int(player["age"]) or not low <= player["age"] <= high:
                 raise ValueError("Edad inválida en el guardado.")
 
-            if not is_int(player.get("retire_age")):
+            if eternal:
+                player["retire_age"] = None
+            elif not is_int(player.get("retire_age")):
                 player["retire_age"] = roll_retire_age(
                     player["name"], player["talent"], player["trait"]
                 )
@@ -8320,7 +12080,9 @@ class Game:
             and cup.get("division") in DIVISION_NAMES
             and isinstance(cup.get("name"), str)
             and isinstance(cup.get("rounds"), list)
-            and len(cup["rounds"]) == min(cup["stage"] + 1, len(CUP_STAGE_NAMES))
+            and len(cup["rounds"]) == min(
+                cup["stage"] + 1, len(CUP_STAGE_NAMES)
+            )
         )
 
         if valid:

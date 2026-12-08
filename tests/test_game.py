@@ -10,21 +10,22 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from v5shape import as_v5
+from v5shape import as_v5  # noqa: E402
 
-from game import (
+from game import (  # noqa: E402
     EMERGENCY_TALENT, EMERGENCY_LEVEL_RATIO,
     Game, generate_fixture, xp_needed, train_cost, train_xp,
-    OFFLINE_CAP, OFFLINE_THRESHOLD, START_COINS, MATCH_COOLDOWN, MAX_LEVEL,
+    OFFLINE_CAP, OFFLINE_THRESHOLD, START_COINS, MATCH_COOLDOWN,
+    NATURAL_MAX_LEVEL,
     BENCH_SIZE, MARKET_SIZE, MARKET_REFRESH_MATCHES, FACILITIES,
     facility_cost, stadium_income, rarity_of, player_value, sell_value,
     market_search_cost, migrate_save, training_discount, SAVE_VERSION,
-    income_interval, income_payout, initial_income_progress, SHOP_COEF,
+    income_interval, income_payout, initial_income_progress,
     FORM_SIZE, FACILITY_ORDER, REGION_ORDER, scout_cost, scout_matches,
     promote_cost, youth_sell_value, level_cap_for, RARITIES,
     LOWEST_DIVISION, MARKET_SEARCH_MATCHES, MARKET_FREEZE_SLOTS,
     SCOUT_BASE_MATCHES, base_strength, division_scale, MARKET_ODDS,
-    YOUTH_ODDS, TOP_SEASON_CAP, CUP_STAGE_NAMES, CUP_UNLOCK_ROUNDS,
+    YOUTH_ODDS, TOP_SEASON_CAP,
     CUP_WIN_PRIZE, CUP_LOSS_PRIZE, cup_draw, cup_prize, goal_bonus,
     match_reward, season_prize, idle_xp_per_sec, PENALTY_SUDDEN_MAX,
     new_cup_tie, default_club_identity, COUNTRIES, COUNTRY_CODES,
@@ -32,9 +33,9 @@ from game import (
     CLASSIC_SLOT, CLASSIC_REWARD_MULT, AWARD_BOOT, AWARD_GLOVE,
     AWARD_BREAKTHROUGH
 )
-from names import DIVISION_NAMES, CUP_NAMES, DIVISION_CLUBS
+from names import DIVISION_NAMES, CUP_NAMES, DIVISION_CLUBS  # noqa: E402
 
-import game as game_module
+import game as game_module  # noqa: E402
 
 REAL_ROLL_TRAIT = game_module.roll_trait
 REAL_ROLL_AGE = game_module.roll_age
@@ -208,7 +209,7 @@ class SquadTests(unittest.TestCase):
 
         player = game.players[0]
 
-        spent = sum(xp_needed(l) for l in range(1, player["level"]))
+        spent = sum(xp_needed(lvl) for lvl in range(1, player["level"]))
 
         self.assertGreater(player["level"], 3)
         self.assertAlmostEqual(player["xp"] + spent, 10000.0)
@@ -364,7 +365,7 @@ class LeagueTests(unittest.TestCase):
         game = Game(rng=random.Random(3))
 
         self.assertTrue(game.play_round(100.0))
-        self.assertFalse(game.play_round(105.0))
+        self.assertFalse(game.play_round(100.0 + MATCH_COOLDOWN / 2))
         self.assertEqual(game.league["round"], 1)
         self.assertTrue(game.play_round(100.0 + MATCH_COOLDOWN))
         self.assertEqual(game.league["round"], 2)
@@ -393,7 +394,9 @@ class LeagueTests(unittest.TestCase):
         play_season(game)
 
         self.assertEqual(game.season_result["outcome"], "ascenso")
-        self.assertEqual(game.season_result["new_division"], LOWEST_DIVISION - 1)
+        self.assertEqual(
+            game.season_result["new_division"], LOWEST_DIVISION - 1
+        )
 
         self.assertTrue(game.next_season())
 
@@ -445,7 +448,7 @@ class LeagueTests(unittest.TestCase):
         game.start_season()
 
         for player in game.players:
-            player["level"] = MAX_LEVEL
+            player["level"] = NATURAL_MAX_LEVEL
 
         boost_rivals(game, 0.1)
 
@@ -1103,7 +1106,7 @@ class IncomeFormulaTests(unittest.TestCase):
     def test_interval_by_level(self):
 
         levels = (1, 10, 30, 60, 81, 100)
-        expected = (60.0, 55.5, 45.5, 30.5, 20.0, 20.0)
+        expected = (30.0, 27.75, 22.75, 15.25, 10.0, 10.0)
 
         for level, seconds in zip(levels, expected):
             self.assertAlmostEqual(income_interval(level), seconds)
@@ -1124,14 +1127,30 @@ class IncomeFormulaTests(unittest.TestCase):
         self.assertEqual(income_payout(100, 1.35), 10)
 
         for talent in (0.9, 1.1, 1.2, 1.35):
-            values = [income_payout(l, talent) for l in range(1, 101)]
+            values = [income_payout(lvl, talent) for lvl in range(1, 101)]
             self.assertEqual(values, sorted(values))
 
     def test_bench_and_shop_intervals(self):
 
-        self.assertEqual(income_interval(1, 0, False), 120.0)
-        self.assertAlmostEqual(income_interval(1, 10), 42.0)
-        self.assertAlmostEqual(income_interval(100, 10), 14.0)
+        # el suplente tarda el doble, pero nadie espera más de 30 s
+        self.assertEqual(income_interval(1, 0, False), 30.0)
+        self.assertEqual(income_interval(61, 0, False), 30.0)
+        self.assertAlmostEqual(income_interval(81, 0, False), 20.0)
+        self.assertAlmostEqual(income_interval(100, 0, False), 20.0)
+        self.assertAlmostEqual(income_interval(1, 10), 21.0)
+        self.assertAlmostEqual(income_interval(100, 10), 7.0)
+        self.assertAlmostEqual(income_interval(1, 10, False), 21.0)
+
+    def test_interval_cap_and_floor(self):
+
+        for level in range(1, 101):
+            self.assertLessEqual(income_interval(level), 30.0)
+            self.assertLessEqual(income_interval(level, 0, False), 30.0)
+            self.assertGreaterEqual(income_interval(level), 10.0)
+
+        self.assertEqual(income_interval(1), 30.0)
+        self.assertEqual(income_interval(81), 10.0)
+        self.assertEqual(income_interval(100), 10.0)
 
     def test_rate_grows_with_level(self):
 
@@ -1158,10 +1177,10 @@ class IncomeTests(unittest.TestCase):
     def test_tick_before_first_cycle(self):
 
         game = income_game()
-        game.tick(59.0)
+        game.tick(29.0)
 
         self.assertEqual(game.coins, START_COINS)
-        self.assertAlmostEqual(game.players[0]["income_progress"], 59 / 60)
+        self.assertAlmostEqual(game.players[0]["income_progress"], 29 / 30)
 
     def test_first_cycle_pays_everyone(self):
 
@@ -1212,11 +1231,17 @@ class IncomeTests(unittest.TestCase):
             "level": 1, "xp": 0.0, "income_progress": 0.0
         })
 
+        # en nivel 1 el tope de 30 s iguala al suplente con el titular
         game.tick(60.0)
-        self.assertEqual(game.coins, START_COINS + 11)
+        self.assertEqual(game.coins, START_COINS + 12)
 
-        game.tick(120.0)
-        self.assertEqual(game.coins, START_COINS + 11 + 12)
+        # con más nivel el suplente sí tarda el doble
+        game.bench[0]["level"] = 90
+        game.players[0]["level"] = 90
+        self.assertEqual(
+            game.player_income_interval(game.bench[0], False),
+            2 * game.player_income_interval(game.players[0], True)
+        )
 
     def test_shop_shortens_interval(self):
 
@@ -1261,7 +1286,7 @@ class IncomeTests(unittest.TestCase):
         game = income_game()
 
         for player in game.players:
-            player["level"] = MAX_LEVEL
+            player["level"] = NATURAL_MAX_LEVEL
 
         game.tick(1000.0)
 
@@ -1324,14 +1349,14 @@ class IncomeTests(unittest.TestCase):
             {"stadium", "players", "bench", "total", "match_win",
              "offline_cap"}
         )
-        self.assertAlmostEqual(income["players"], 11 / 60)
+        self.assertAlmostEqual(income["players"], 11 * 0.5 / 30)
         self.assertEqual(income["offline_cap"], OFFLINE_CAP)
         self.assertEqual(state["coins_per_sec"], 0)
         self.assertEqual(state["market"]["size"], MARKET_SIZE)
 
         for player in state["players"]:
-            self.assertEqual(player["income_interval"], 60.0)
-            self.assertEqual(player["income_payout"], 1)
+            self.assertEqual(player["income_interval"], 30.0)
+            self.assertEqual(player["income_payout"], 0.5)
             self.assertEqual(player["income_progress"], 0.0)
 
     def test_facility_effects_unbuilt(self):
@@ -2315,7 +2340,7 @@ class LevelCapFormulaTests(unittest.TestCase):
                 cap = level_cap_for(talent, level)
 
                 self.assertGreaterEqual(cap, level)
-                self.assertLessEqual(cap, MAX_LEVEL)
+                self.assertLessEqual(cap, NATURAL_MAX_LEVEL)
 
         self.assertEqual(level_cap_for(1.35, 60), 100)
 
@@ -2328,7 +2353,7 @@ class LevelCapFormulaTests(unittest.TestCase):
                 cap = level_cap_for(low, level)
 
                 self.assertTrue(
-                    cap > reference or cap == MAX_LEVEL,
+                    cap > reference or cap == NATURAL_MAX_LEVEL,
                     (reference, key, cap)
                 )
 
@@ -2603,6 +2628,10 @@ class TeamPowerTests(unittest.TestCase):
 
     def test_strength_is_average_overall(self):
         import game as game_module
+        # La química (v41) suma ataque y defensa: acá se mide sin ella
+        self.addCleanup(setattr, game_module, "CHEMISTRY_CAP",
+                        game_module.CHEMISTRY_CAP)
+        game_module.CHEMISTRY_CAP = 0
         game = game_module.Game(rng=random.Random(3))
         for index, player in enumerate(game.players):
             player["level"] = 5 + index * 3
@@ -2610,7 +2639,9 @@ class TeamPowerTests(unittest.TestCase):
         power = game.team_power()
         self.assertAlmostEqual(power["strength"], sum(overalls) / 11, places=6)
         self.assertAlmostEqual(
-            (power["offense"] + power["defense"]) / 2, power["strength"], places=6
+            (power["offense"] + power["defense"]) / 2,
+            power["strength"],
+            places=6
         )
 
     def test_strength_not_below_every_player(self):
@@ -2623,8 +2654,12 @@ class TeamPowerTests(unittest.TestCase):
         import game as game_module
         game = game_module.Game(rng=random.Random(5))
         base = game_module.base_strength(game.division, game.top_seasons)
-        top = max(t["strength"] for t in game.league["teams"] if not t["is_player"])
-        self.assertLessEqual(top, base * game_module.RIVAL_SPREAD_MAX * 1.05 + 1e-9)
+        top = max(
+            t["strength"] for t in game.league["teams"] if not t["is_player"]
+        )
+        self.assertLessEqual(
+            top, base * game_module.RIVAL_SPREAD_MAX * 1.05 + 1e-9
+        )
 
 
 # ==========================================================
@@ -2655,11 +2690,21 @@ class GoalBonusTests(unittest.TestCase):
         coins = game.coins
         game.play_round(0.0)
         match = game.last_match
-        self.assertEqual(match["reward"], match["base_reward"] + match["goal_bonus"])
+        self.assertEqual(
+            match["reward"], match["base_reward"] + match["goal_bonus"]
+        )
         self.assertEqual(game.coins, coins + match["reward"])
-        mine = match["home_goals"] if match["player_is_home"] else match["away_goals"]
-        theirs = match["away_goals"] if match["player_is_home"] else match["home_goals"]
-        self.assertEqual(match["goal_bonus"], gm.goal_bonus(mine, theirs, game.division))
+        mine = (
+            match["home_goals"] if match["player_is_home"]
+            else match["away_goals"]
+        )
+        theirs = (
+            match["away_goals"] if match["player_is_home"]
+            else match["home_goals"]
+        )
+        self.assertEqual(
+            match["goal_bonus"], gm.goal_bonus(mine, theirs, game.division)
+        )
 
 
 # ==========================================================
@@ -2747,14 +2792,18 @@ class RealClubsTests(unittest.TestCase):
             game.classic["name"],
             __import__("clubs").NATIONAL_LEAGUES["UY"][5]["clubs"]
         )
-        rivals = [t["name"] for t in game.league["teams"] if not t["is_player"]]
+        rivals = [
+            t["name"] for t in game.league["teams"] if not t["is_player"]
+        ]
         pool = clubs.NATIONAL_LEAGUES["UY"][5]["clubs"]
         self.assertEqual(len(rivals), 7)
         self.assertEqual(len(set(rivals)), 7)
         for name in rivals:
             self.assertIn(name, pool)
             self.assertNotEqual(name.lower(), "mi club")
-        self.assertIn("Primera División", game.get_state(1000.0)["division_name"])
+        self.assertIn(
+            "Primera División", game.get_state(1000.0)["division_name"]
+        )
         self.assertIn("Uruguay", game.get_state(1000.0)["division_name"])
 
     def test_country_without_data_falls_back(self):
@@ -2762,7 +2811,9 @@ class RealClubsTests(unittest.TestCase):
         game.club["country"] = "BO"
         game.division = 7
         game.start_season()
-        self.assertEqual(game.get_state(1000.0)["division_name"], "Liga Barrial")
+        self.assertEqual(
+            game.get_state(1000.0)["division_name"], "Liga Barrial"
+        )
         from names import DIVISION_CLUBS
         places = DIVISION_CLUBS[7]["places"]
         for team in game.league["teams"][1:]:
@@ -2944,7 +2995,8 @@ class TrophyTests(unittest.TestCase):
             "name": "Liga del Baldío", "season": 1
         }])
         self.assertEqual(
-            game.messages[-1], "¡Campeones de la Liga del Baldío! (temporada 1)"
+            game.messages[-1],
+            "¡Campeones de la Liga del Baldío! (temporada 1)"
         )
 
     def test_second_place_has_no_trophy(self):
@@ -3154,15 +3206,15 @@ class CupPlayTests(unittest.TestCase):
         game = cup_game(FixedRandom(0.99), league_round=3)
 
         self.assertTrue(game.play_cup(100.0))
-        self.assertFalse(game.play_round(105.0))
-        self.assertFalse(game.play_cup(105.0))
+        self.assertFalse(game.play_round(100.0 + MATCH_COOLDOWN / 2))
+        self.assertFalse(game.play_cup(100.0 + MATCH_COOLDOWN / 2))
         self.assertEqual(game.next_match_at, 100.0 + MATCH_COOLDOWN)
 
         game.league["round"] = 7
         game.next_match_at = 0.0
 
         self.assertTrue(game.play_round(1000.0))
-        self.assertFalse(game.play_cup(1005.0))
+        self.assertFalse(game.play_cup(1000.0 + MATCH_COOLDOWN / 2))
         self.assertTrue(game.play_cup(1000.0 + MATCH_COOLDOWN))
 
     def test_play_round_does_not_touch_cup(self):
@@ -3308,7 +3360,8 @@ class CupPlayTests(unittest.TestCase):
         }])
         self.assertEqual(game.titles, 1)
         self.assertEqual(
-            game.messages[-1], "¡Campeones de la Copa del Potrero! (temporada 1)"
+            game.messages[-1],
+            "¡Campeones de la Copa del Potrero! (temporada 1)"
         )
         self.assertFalse(game.play_cup(now + 100))
 
@@ -3647,7 +3700,9 @@ class FreezeTests(unittest.TestCase):
         # La gemela genera solo los lugares libres
         fresh = [b.generate_offer() for _ in range(MARKET_SIZE - 2)]
 
-        self.assertEqual([o["id"] for o in a.market[:2]], [o["id"] for o in kept])
+        self.assertEqual(
+            [o["id"] for o in a.market[:2]], [o["id"] for o in kept]
+        )
         self.assertEqual(len(a.market), MARKET_SIZE)
         self.assertEqual(a.market[2:], fresh)
         self.assertEqual(a.market_matches_left, MARKET_REFRESH_MATCHES)
@@ -3707,7 +3762,9 @@ class FreezeTests(unittest.TestCase):
         self.assertEqual(game.frozen_count(), 1)
 
         self.assertFalse(game.clear_search(search["id"]))
-        self.assertEqual(game.messages[-1], "Descongelá a los jugadores primero.")
+        self.assertEqual(
+            game.messages[-1], "Descongelá a los jugadores primero."
+        )
         self.assertEqual(len(game.searches), 1)
 
         game.set_offer_frozen(offer["id"], False)
@@ -4029,8 +4086,8 @@ class ClubIdentityTests(unittest.TestCase):
         self.assertEqual(state["club"]["flag"]["dir"], "h")
         self.assertIsNone(state["club"]["crest"])
         self.assertEqual(len(state["countries"]), len(COUNTRIES))
-        self.assertEqual(state["crest_options"]["colors"], 12)
-        self.assertEqual(state["crest_options"]["patterns"], 8)
+        self.assertEqual(state["crest_options"]["colors"], 24)
+        self.assertEqual(state["crest_options"]["patterns"], 35)
 
     def test_customize_all_fields(self):
 
@@ -4078,10 +4135,10 @@ class ClubIdentityTests(unittest.TestCase):
             {"stadium": "s" * 31},
             {"crest": dict(crest, primary=3, secondary=3)},
             {"crest": dict(crest, primary=True)},
-            {"crest": dict(crest, pattern=8)},
+            {"crest": dict(crest, pattern=35)},
             {"crest": dict(crest, shape="triangle")},
             {"crest": dict(crest, emblem="skull")},
-            {"crest": dict(crest, secondary=12)},
+            {"crest": dict(crest, secondary=24)},
             {"crest": "round"},
         ]
 
@@ -4233,7 +4290,9 @@ class ClubIdentityTests(unittest.TestCase):
         if "club" not in data:
             self.assertEqual(game.club, default_club_identity())
 
-        self.assertIn(game.get_state(game.last_tick)["club"]["country"], COUNTRY_CODES)
+        self.assertIn(
+            game.get_state(game.last_tick)["club"]["country"], COUNTRY_CODES
+        )
 
 
 # ==========================================================
@@ -4326,7 +4385,8 @@ class AutoPlayTests(unittest.TestCase):
         long.tick(30 * 3600.0)
 
         difference = (
-            long.tick_income["auto_matches"] - short.tick_income["auto_matches"]
+            long.tick_income["auto_matches"]
+            - short.tick_income["auto_matches"]
         )
 
         self.assertIn(difference, (0, 1))
@@ -4597,7 +4657,9 @@ class ScorerTests(unittest.TestCase):
             )
 
         for team in game.league["teams"]:
-            self.assertEqual(totals.get(team["id"], 0), team["gf"], team["name"])
+            self.assertEqual(
+                totals.get(team["id"], 0), team["gf"], team["name"]
+            )
 
     def test_career_and_season_counters(self):
 
@@ -4732,12 +4794,14 @@ class ScorerTests(unittest.TestCase):
         normal = Game(rng=random.Random(6))
         other = Game(rng=random.Random(6))
 
-        play_season(normal)
+        # La forma sí cambia los resultados: se congela en los dos
+        with patch.object(Game, "update_form", lambda self: None):
+            play_season(normal)
 
-        with patch.object(
-            game_module, "private_rng", lambda *parts: random.Random(1)
-        ):
-            play_season(other)
+            with patch.object(
+                game_module, "private_rng", lambda *parts: random.Random(1)
+            ):
+                play_season(other)
 
         self.assertEqual(normal.rng.getstate(), other.rng.getstate())
         self.assertEqual(
@@ -4898,7 +4962,9 @@ class AwardTests(unittest.TestCase):
             "3:0": {"name": "Rival", "team_id": 3, "goals": 7}
         }
 
-        self.assertEqual(by_key(game.compute_awards(5))["boot"]["player"], "Rival")
+        self.assertEqual(
+            by_key(game.compute_awards(5))["boot"]["player"], "Rival"
+        )
 
     def test_no_boot_without_goals(self):
 
@@ -5028,7 +5094,9 @@ class AwardTests(unittest.TestCase):
         self.assertEqual(
             game.players[9]["awards"], [{"key": "boot", "season": 1}]
         )
-        self.assertEqual(game.players[0]["awards"], [{"key": "glove", "season": 1}])
+        self.assertEqual(
+            game.players[0]["awards"], [{"key": "glove", "season": 1}]
+        )
         self.assertEqual(
             game.players[8]["awards"], [{"key": "breakthrough", "season": 1}]
         )
@@ -5391,7 +5459,9 @@ class ClassicTests(unittest.TestCase):
 
         self.assertEqual(match["base_reward"], round(base * mult))
         self.assertEqual(match["goal_bonus"], round(bonus * mult))
-        self.assertEqual(match["reward"], round(base * mult) + round(bonus * mult))
+        self.assertEqual(
+            match["reward"], round(base * mult) + round(bonus * mult)
+        )
         self.assertTrue(game.messages[-1].startswith("¡Clásico! Fecha 1"))
 
     def test_normal_rival_pays_normal(self):
@@ -5450,7 +5520,9 @@ class ClassicTests(unittest.TestCase):
         game = Game(rng=random.Random(2))
 
         for _ in range(15):
-            game.record_classic("league", "Fecha 1", True, 1, 0, True, False, None)
+            game.record_classic(
+                "league", "Fecha 1", True, 1, 0, True, False, None
+            )
 
         self.assertEqual(len(game.classic["history"]), 12)
         self.assertEqual(game.classic["won"], 15)
@@ -5731,7 +5803,6 @@ class MigrateV7Tests(unittest.TestCase):
         game.tick(game.last_tick + 3600)
 
 
-
 # ======================================================
 # FASE B: TÁCTICAS, RASGOS, EDAD, SALÓN DE LA FAMA Y OFERTAS
 # ======================================================
@@ -5776,10 +5847,14 @@ def legacy_power(game):
         total += stats["overall"]
 
         if player["position"] in ("MED", "DEL"):
-            attack_values.append(0.75 * stats["ataque"] + 0.25 * stats["fisico"])
+            attack_values.append(
+                0.75 * stats["ataque"] + 0.25 * stats["fisico"]
+            )
 
         if player["position"] in ("ARQ", "DEF", "MED"):
-            defense_values.append(0.75 * stats["defensa"] + 0.25 * stats["fisico"])
+            defense_values.append(
+                0.75 * stats["defensa"] + 0.25 * stats["fisico"]
+            )
 
     strength = total / len(game.players)
     offense = sum(attack_values) / len(attack_values)
@@ -5816,6 +5891,11 @@ class RealRollsCase(unittest.TestCase):
 class TacticsTests(RealRollsCase):
 
     def test_default_is_legacy_formula(self):
+
+        import game as game_module
+        self.addCleanup(setattr, game_module, "CHEMISTRY_CAP",
+                        game_module.CHEMISTRY_CAP)
+        game_module.CHEMISTRY_CAP = 0
 
         for seed in (1, 2, 3, 4):
 
@@ -5872,7 +5952,9 @@ class TacticsTests(RealRollsCase):
 
             slots = game_module.formation_slots(key)
 
-            self.assertEqual([p["position"] for p in game.players], list(slots))
+            self.assertEqual(
+                [p["position"] for p in game.players], list(slots)
+            )
 
     def test_tilt_keeps_offense_times_defense(self):
 
@@ -5890,11 +5972,6 @@ class TacticsTests(RealRollsCase):
 
                 game.set_style(style)
                 power = game.team_power()
-                tilt = (
-                    game_module.FORMATIONS[key]["tilt"]
-                    * game_module.STYLES[style]
-                )
-
                 # El estilo cambia ataque y defensa, nunca la fuerza
                 self.assertEqual(power["strength"], neutral["strength"])
 
@@ -6255,7 +6332,9 @@ class TraitTests(RealRollsCase):
             if picked["id"] in counts:
                 counts[picked["id"]] += 1
 
-        self.assertGreater(counts[forwards[0]["id"]], counts[forwards[1]["id"]] * 1.3)
+        self.assertGreater(
+            counts[forwards[0]["id"]], counts[forwards[1]["id"]] * 1.3
+        )
 
     def test_leader_counts_once(self):
 
@@ -6339,7 +6418,7 @@ class TraitTests(RealRollsCase):
 
         self.assertEqual(
             game.player_income_payout(player),
-            max(base + 1, round(base * 1.5))
+            max(base + 0.5, round(base * 2 * 1.5) * 0.5)
         )
 
         player.update(level=60)
@@ -6348,7 +6427,7 @@ class TraitTests(RealRollsCase):
         player["trait"] = "taquillero"
 
         self.assertEqual(
-            game.player_income_payout(player), round(base * 1.5)
+            game.player_income_payout(player), round(base * 2 * 1.5) * 0.5
         )
 
     def test_value_ignores_traits(self):
@@ -6387,7 +6466,9 @@ class TraitTests(RealRollsCase):
 
         game.players[1]["trait"] = None
 
-        self.assertIsNone(game.player_view(game.players[1], True)["trait_name"])
+        self.assertIsNone(
+            game.player_view(game.players[1], True)["trait_name"]
+        )
         self.assertIn("trait", plain)
 
     def test_buy_and_promote_copy_trait(self):
@@ -6889,7 +6970,9 @@ class BidTests(RealRollsCase):
 
                     self.assertGreaterEqual(
                         bid["amount"],
-                        round(1.2 * sell_value(player["talent"], player["level"]))
+                        round(
+                            1.2 * sell_value(player["talent"], player["level"])
+                        )
                     )
                     self.assertLessEqual(bid["amount"], 0.8 * value + 1)
                     self.assertLessEqual(len(game.bids), 2)
@@ -7005,7 +7088,8 @@ class BidTests(RealRollsCase):
 
         self.assertFalse(game.accept_bid(bid["id"]))
         self.assertEqual(
-            game.messages[-1], "No tenés reemplazo en el banco para ese puesto."
+            game.messages[-1],
+            "No tenés reemplazo en el banco para ese puesto."
         )
         self.assertEqual(game.coins, coins)
         self.assertIs(game.players[0], starter)

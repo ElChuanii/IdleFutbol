@@ -71,6 +71,10 @@
             <button class="coins-rate hidden" id="coins-rate" aria-haspopup="true" aria-expanded="false"
                     aria-controls="econ-pop" title="Ver de dónde sale la plata"></button>
 
+            <span class="era-chip hidden" id="era-chip" title="Desde la segunda era todos los ingresos valen x3">x3 Refundación</span>
+
+            <span class="loan-chip hidden" id="loan-chip" title="Cada préstamo activo te descuenta el 20% de los ingresos"></span>
+
         </div>
 
         <button class="btn-small header-menu" id="menu-btn"
@@ -145,6 +149,7 @@
                 <div class="switch">
                     <button class="mult-btn active" data-mult="1">x1</button>
                     <button class="mult-btn" data-mult="10">x10</button>
+                    <button class="mult-btn" data-mult="max">Max</button>
                 </div>
 
             </div>
@@ -153,9 +158,15 @@
 
         <div class="tactics" id="tactics"></div>
 
+        <div class="squad-meta" id="squad-meta"></div>
+
         <p class="hint cap-hint hidden" id="cap-hint"></p>
 
+        <p class="hint cap-hint training-hint hidden" id="training-hint"></p>
+
         <p class="hint cap-hint retire-hint hidden" id="retire-hint"></p>
+
+        <p class="hint motivate-hint" id="motivate-hint"></p>
 
         <div class="squad-layout">
 
@@ -182,7 +193,7 @@
 
                 <div class="bench">
 
-                    <h3 class="section-title">Suplentes <span id="bench-count">0/5</span></h3>
+                    <h3 class="section-title">Suplentes <span id="bench-count">0/11</span></h3>
 
                     <div class="bench-strip" id="bench-strip"></div>
 
@@ -215,11 +226,25 @@
 
                 <div class="next-match" id="next-match"></div>
 
+                <div class="match-mode" id="match-mode" role="group" aria-label="Al jugar un partido">
+
+                    <span class="match-mode-label">Al jugar:</span>
+
+                    <div class="switch">
+
+                        <button class="switch-btn active" id="mode-watch" data-mode="watch" aria-pressed="true">Ver partido</button>
+
+                        <button class="switch-btn" id="mode-sim" data-mode="sim" aria-pressed="false">Simular</button>
+
+                    </div>
+
+                </div>
+
                 <button class="btn-play" id="match-btn">
 
                     <span class="btn-play-fill" id="match-btn-fill"></span>
 
-                    <span class="btn-play-label" id="match-btn-label">Jugar fecha</span>
+                    <span class="btn-play-label" id="match-btn-label">Ver fecha</span>
 
                 </button>
 
@@ -227,7 +252,7 @@
 
                     <span class="btn-play-fill" id="cup-btn-fill"></span>
 
-                    <span class="btn-play-label" id="cup-btn-label">Jugar copa</span>
+                    <span class="btn-play-label" id="cup-btn-label">Ver copa</span>
 
                 </button>
 
@@ -237,7 +262,7 @@
 
                     <span class="btn-play-fill" id="confines-btn-fill"></span>
 
-                    <span class="btn-play-label" id="confines-btn-label">Jugar Confines</span>
+                    <span class="btn-play-label" id="confines-btn-label">Ver Confines</span>
 
                 </button>
 
@@ -306,6 +331,7 @@
             <button class="lg-btn" data-lview="cup">Copa</button>
             <button class="lg-btn" data-lview="trophies">Vitrina</button>
             <button class="lg-btn" data-lview="hall">Salón</button>
+            <button class="lg-btn" data-lview="history">Historia</button>
         </div>
 
         <div id="lg-table">
@@ -375,6 +401,8 @@
 
         <div class="hidden" id="lg-hall"></div>
 
+        <div class="hidden" id="lg-history"></div>
+
     </section>
 
 
@@ -426,7 +454,11 @@
 
         <p class="hint">Invertí tus monedas en el club: las mejoras trabajan solas, incluso con la página cerrada.</p>
 
+        <div class="stadium-view" id="stadium-view"></div>
+
         <div class="identity-card" id="identity-card"></div>
+
+        <div class="loans-card" id="loans-card"></div>
 
         <div class="facilities-grid" id="facilities-grid"></div>
 
@@ -481,7 +513,7 @@
 
         <div class="market-grid hidden" id="market-found"></div>
 
-        <h3 class="section-title">Tu banco <span id="market-bench-count">0/5</span></h3>
+        <h3 class="section-title">Tu banco <span id="market-bench-count">0/11</span></h3>
 
         <div class="bench-strip" id="market-bench"></div>
 
@@ -558,6 +590,8 @@
 
             <li class="hidden" id="offline-player-coins-row">Tus jugadores cobraron: <b id="offline-player-coins"></b></li>
 
+            <li class="hidden" id="offline-loan-row">Préstamos: <b class="loan-neg" id="offline-loan"></b> (pagado de deuda)</li>
+
             <li class="modal-total hidden" id="offline-total-row">Total ganado: <b id="offline-total"></b></li>
 
         </ul>
@@ -610,6 +644,90 @@
 
 
 <!-- =========================================================
+     MODAL DETALLE DE UN EQUIPO
+========================================================== -->
+
+<div class="modal hidden" id="team-modal">
+
+    <div class="modal-box team-box" id="team-box"></div>
+
+</div>
+
+
+<!-- =========================================================
+     V33: VISOR DEL PARTIDO EN VIVO
+========================================================== -->
+
+<div class="viewer hidden" id="viewer-modal" role="dialog" aria-modal="true" aria-label="Partido en vivo">
+
+    <div class="viewer-box" id="viewer-box">
+
+        <div class="vw-top">
+
+            <span class="vw-comp" id="vw-comp"></span>
+
+            <span class="vw-classic hidden" id="vw-classic">Clásico</span>
+
+            <span class="vw-replay hidden" id="vw-replay"></span>
+
+        </div>
+
+        <div class="vw-board" id="vw-board">
+
+            <div class="vw-team vw-home" id="vw-home"></div>
+
+            <div class="vw-mid">
+
+                <div class="vw-score" id="vw-score">0 : 0</div>
+
+                <div class="vw-clock" id="vw-clock">0'</div>
+
+                <div class="vw-pen hidden" id="vw-pen"></div>
+
+            </div>
+
+            <div class="vw-team vw-away" id="vw-away"></div>
+
+        </div>
+
+        <div class="vw-stage" id="vw-stage">
+
+            <svg class="vw-pitch" id="vw-pitch" viewBox="0 0 100 64" role="img" aria-label="Cancha" preserveAspectRatio="xMidYMid meet"></svg>
+
+            <div class="vw-goal hidden" id="vw-goal"></div>
+
+        </div>
+
+        <div class="vw-shoot hidden" id="vw-shoot"></div>
+
+        <ul class="vw-feed" id="vw-feed" aria-live="polite"></ul>
+
+        <div class="vw-end hidden" id="vw-end"></div>
+
+        <div class="vw-controls" id="vw-controls">
+
+            <div class="vw-speed" id="vw-speed">
+
+                <button class="vw-btn active" data-vw="speed" data-speed="1">x1</button>
+
+                <button class="vw-btn" data-vw="speed" data-speed="2">x2</button>
+
+                <button class="vw-btn" data-vw="speed" data-speed="4">x4</button>
+
+            </div>
+
+            <button class="vw-btn vw-skip" data-vw="skip" id="vw-skip">Saltar al final</button>
+
+            <button class="vw-btn vw-close hidden" data-vw="close" id="vw-close">Continuar</button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =========================================================
      MODAL IDENTIDAD DEL CLUB
 ========================================================== -->
 
@@ -619,9 +737,9 @@
 
         <h2>Personalizá tu club</h2>
 
-        <div class="ce-top">
+        <div class="ce-preview" id="ce-preview"></div>
 
-            <div class="ce-preview" id="ce-preview"></div>
+        <div class="ce-top">
 
             <div class="ce-form" id="club-form"></div>
 

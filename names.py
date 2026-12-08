@@ -53,9 +53,11 @@ DIVISION_CLUBS = {
         ],
         "places": [
             "Villa Gorrión", "Barrio Tunas", "Pasaje Ombú", "Villa Malvón",
-            "Barrio Tranvía", "Las Glicinas", "Villa Farolito", "Barrio Hornero",
+            "Barrio Tranvía", "Las Glicinas", "Villa Farolito",
+            "Barrio Hornero",
             "La Cortada", "Villa Jacarandá", "Barrio Usina", "El Terraplén",
-            "Villa Paraíso Chico", "Barrio Molinete", "La Calesita", "Villa Retama"
+            "Villa Paraíso Chico", "Barrio Molinete", "La Calesita",
+            "Villa Retama"
         ]
     },
     6: {
@@ -77,8 +79,10 @@ DIVISION_CLUBS = {
         ],
         "places": [
             "Puerto Alcaraván", "Nueva Altamira", "Bahía Serena", "Monteluna",
-            "Ciudad del Pinar", "San Ildefonso", "Puerto Cormorán", "Valdeolmo",
-            "Costa Bravía", "Villa Esmeralda", "Altocerro", "Riberalta del Sur",
+            "Ciudad del Pinar", "San Ildefonso", "Puerto Cormorán",
+            "Valdeolmo",
+            "Costa Bravía", "Villa Esmeralda", "Altocerro",
+            "Riberalta del Sur",
             "Portoviento", "San Casimiro", "Ventisquero", "Ciudad Marisma"
         ]
     },
@@ -89,7 +93,8 @@ DIVISION_CLUBS = {
         ],
         "places": [
             "Valdemora", "Puerto Imperial", "Ciudad Áurea", "Montealto",
-            "Castelvento", "San Aurelio", "Puerta del Sol Naciente", "Torrealba",
+            "Castelvento", "San Aurelio", "Puerta del Sol Naciente",
+            "Torrealba",
             "Bahía Dorada", "Alcázar", "Nueva Coronada", "Monteplata",
             "Ciudad Faro", "Vallebrillo", "Puerto Halcón", "Altamarea"
         ]
@@ -100,8 +105,10 @@ DIVISION_CLUBS = {
             "Unión", "Meridiano", "Estrella Austral de", "Trasatlántico"
         ],
         "places": [
-            "Puerto Albatros", "Nueva Borealia", "Cabo Tormenta", "Ciudad Meridiana",
-            "Santa Aurora del Mar", "Monte Cóndor", "Bahía Coral", "Valle Trópico",
+            "Puerto Albatros", "Nueva Borealia", "Cabo Tormenta",
+            "Ciudad Meridiana",
+            "Santa Aurora del Mar", "Monte Cóndor", "Bahía Coral",
+            "Valle Trópico",
             "Puerto Equinoccio", "Sabana Azul", "Costa Ámbar", "Río Jaguar",
             "Nueva Cordillera", "Isla Tucán", "Punta Austral", "Tierra Carmesí"
         ]
@@ -126,7 +133,8 @@ DIVISION_CLUBS = {
         "places": [
             "Puerto Cometa", "Ciudad Cenit", "Nebulosa", "Monte Eclipse",
             "Bahía Aurora", "Solsticio", "Villa Lucero", "Estrella Polar",
-            "Nueva Órbita", "Alto Firmamento", "Cabo Meteoro", "Valle Infinito",
+            "Nueva Órbita", "Alto Firmamento", "Cabo Meteoro",
+            "Valle Infinito",
             "Lunaplena", "Puerto Horizonte", "Ciudad Perpetua", "Sierra Boreal"
         ]
     }
@@ -240,10 +248,63 @@ CONFINES_CLUBS = (
     "Albatros del Fin del Mundo", "Faro de Ultramar",
     "Cóndores de la Cordillera Blanca", "Mareas de Puerto Lejano",
     "Centinelas del Desierto Rojo", "Auroras del Norte", "Tigres del Monzón",
-    "Volcanes de Isla Brava", "Leones del Altiplano", "Delfines de Bahía Austral",
+    "Volcanes de Isla Brava", "Leones del Altiplano",
+    "Delfines de Bahía Austral",
     "Nómades de la Estepa", "Gaviotas del Cabo Tormenta",
     "Jaguares de la Selva Alta", "Halcones de Tierra Santa",
     "Corsarios del Mar Quieto", "Pioneros de la Frontera Helada",
     "Zorros del Oasis Dorado", "Guardianes del Glaciar",
     "Lobos de las Cumbres", "Navegantes del Archipiélago"
 )
+
+
+# ======================================================
+# NACIONALIDADES (v30)
+# ======================================================
+
+# Países plausibles por apellido de cada pozo regional. Es solo una tabla:
+# la nacionalidad se elige con un hash del nombre (ver guess_country en
+# game.py), así que no gasta tiradas del rng del juego.
+SURNAME_COUNTRIES = {
+    # sudamerica
+    "Quispe": ("BO", "PE"), "Mamani": ("BO", "PE"),
+    "Barbosa": ("BR",), "Pacheco": ("PE", "BR", "CL"),
+    "Arboleda": ("CO", "EC"), "Cuesta": ("CO", "VE"),
+    "Teixeira": ("BR",), "Moreira": ("BR", "UY"),
+    "Chalá": ("EC",), "Ayoví": ("EC",),
+    "Villagra": ("PY", "AR"), "Sanabria": ("PY", "BO"),
+    "Olivares": ("CL", "VE"), "Bejarano": ("CO", "PE"),
+    "Farías": ("PY", "UY", "VE"), "Montiel": ("PY", "AR"),
+    # europa
+    "Albrecht": ("DE", "AT"), "Bianchetti": ("IT", "CH"),
+    "Dubois": ("FR", "BE"), "Enqvist": ("SE", "FI"),
+    "Fournel": ("FR",), "Grabowski": ("PL",), "Horvat": ("HR", "RS"),
+    "Ivanek": ("CZ", "HR"), "Jansen": ("NL", "BE"),
+    "Kowalczyk": ("PL",), "Lindqvist": ("SE", "NO"),
+    "Moretti": ("IT",), "Novak": ("CZ", "HR", "RS"),
+    "Pellegrin": ("FR", "IT"), "Rehnberg": ("SE", "DK"),
+    "Vasilescu": ("RS", "GR", "UA"),
+    # africa
+    "Adebanjo": ("NG",), "Bangoura": ("GN",), "Camara": ("GN", "ML", "SN"),
+    "Diabaté": ("ML", "CI"), "Ekwueme": ("NG",), "Fashola": ("NG",),
+    "Gnagbo": ("CI",), "Hlongwane": ("ZA",), "Kamara": ("GN", "SN", "ML"),
+    "Mensah": ("GH",), "Ndlovu": ("ZA",), "Okonkwo": ("NG",),
+    "Sowe": ("SN", "GH"), "Tembo": ("TZ", "ZA", "CD"),
+    "Yirenkyi": ("GH",), "Zulu": ("ZA",),
+    # asia
+    "Aoyama": ("JP",), "Bae": ("KR",), "Chaudhry": ("IN",),
+    "Dang": ("CN",), "Fujimori": ("JP",), "Gunawan": ("IN", "AU"),
+    "Hoang": ("CN",), "Ishikawa": ("JP",), "Jeong": ("KR",),
+    "Kobayashi": ("JP",), "Lim": ("KR", "CN"), "Nakagawa": ("JP",),
+    "Phan": ("CN",), "Rahmani": ("IR", "SA"), "Siddiqui": ("IN", "AE"),
+    "Watanabe": ("JP",),
+    # norteamerica
+    "Abbott": ("US", "CA"), "Bradshaw": ("US", "CA"),
+    "Calloway": ("US", "JM"), "Esquivel": ("MX", "HN"),
+    "Fairbanks": ("US", "CA"), "Garrison": ("US", "CA"),
+    "Holloway": ("US", "JM"), "Jaramillo": ("MX", "PA"),
+    "Kessler": ("US", "CA"), "Lockhart": ("CA", "US"),
+    "Montague": ("CA", "JM"), "Navarrete": ("MX", "GT"),
+    "Pruitt": ("US",), "Whitaker": ("US", "CA"),
+    "Zamudio": ("MX", "CR"), "Ashford": ("US", "CA")
+}

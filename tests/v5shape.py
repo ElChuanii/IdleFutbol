@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from game import MARKET_REFRESH_MATCHES
+from game import MARKET_REFRESH_MATCHES  # noqa: E402
 
 
 def as_v5(data):

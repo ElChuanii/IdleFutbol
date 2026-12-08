@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import app as app_module
+import app as app_module  # noqa: E402
 
 
 # ======================================================
@@ -183,7 +183,9 @@ class ShareTests(WebBase):
     def test_join_shares_the_same_game(self):
 
         code = self.create()
-        rv = self.post(self.guest, "/api/share/join", code=" " + code.lower() + " ")
+        rv = self.post(
+            self.guest, "/api/share/join", code=" " + code.lower() + " "
+        )
 
         self.assertTrue(rv.get_json()["success"])
 
@@ -275,7 +277,10 @@ class ShareTests(WebBase):
         code = self.create()
 
         self.assertEqual(
-            self.post(self.owner, "/api/share/join", code=code).status_code, 400)
+            self.post(
+                self.owner, "/api/share/join", code=code
+            ).status_code, 400
+            )
 
     def test_failed_join_rate_limit(self):
 
@@ -288,7 +293,9 @@ class ShareTests(WebBase):
 
         self.assertEqual(rv.status_code, 400)
         self.assertEqual(
-            rv.get_json()["message"], "Demasiados intentos, esperá unos minutos.")
+            rv.get_json()["message"],
+            "Demasiados intentos, esperá unos minutos."
+            )
 
     def test_shares_file_uses_relative_path(self):
 
@@ -333,3 +340,20 @@ class CacheTests(WebBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RelativeUrlTests(unittest.TestCase):
+
+    def test_client_uses_relative_api_urls(self):
+        """En la web el juego vive en /potrero/: nada de "/api/..." fijo."""
+
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "static", "app.js"
+        )
+
+        with open(path, "r", encoding="utf-8") as file:
+            source = file.read()
+
+        for quote in ('"', "'", "`"):
+            self.assertNotIn(quote + "/api/", source)
