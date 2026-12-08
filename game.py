@@ -153,6 +153,64 @@ MARKET_ODDS = {
     1: (0.08, 0.27, 0.40, 0.25)
 }
 
+# ======================================================
+# JUGADORES REALES
+# ======================================================
+
+REAL_PLAYER_PRICE_MULT = 3.0
+
+# Probabilidad individual por oferta compatible
+REAL_PLAYERS = (
+    {
+        "id": "messi",
+        "name": "Lionel Messi",
+        "position": "DEL",
+        "talent": 1.40,
+        "chance": 0.05,
+        "country": "AR"
+    },
+    {
+        "id": "cristiano_ronaldo",
+        "name": "Cristiano Ronaldo",
+        "position": "DEL",
+        "talent": 1.40,
+        "chance": 0.05,
+        "country": "PT"
+    },
+    {
+        "id": "neymar",
+        "name": "Neymar Jr.",
+        "position": "DEL",
+        "talent": 1.38,
+        "chance": 0.1,
+        "country": "BR"
+    },
+    {
+        "id": "mbappe",
+        "name": "Kylian Mbappe",
+        "position": "DEL",
+        "talent": 1.39,
+        "chance": 0.1,
+        "country": "FR"
+    },
+    {
+        "id": "haaland",
+        "name": "Erling Haaland",
+        "position": "DEL",
+        "talent": 1.39,
+        "chance": 0.1,
+        "country": "NO"
+    },
+    {
+        "id": "vinicius",
+        "name": "Vinicius Jr.",
+        "position": "DEL",
+        "talent": 1.38,
+        "chance": 0.2,
+        "country": "BR"
+    }
+)
+
 # Costo de pasar de level a level + 1
 FACILITIES = {
     "stadium": {
@@ -4676,10 +4734,93 @@ class Game:
 
         return max(1, round(total / len(self.players)))
 
+    def generate_real_player(self, position):
+
+        candidates = [
+            player for player in REAL_PLAYERS
+            if player["position"] == position
+        ]
+
+        if not candidates:
+            return None
+
+        total_chance = sum(
+            player["chance"] for player in candidates
+        )
+
+        roll = self.rng.random()
+
+        if roll >= total_chance:
+            return None
+
+        roll *= total_chance / total_chance
+
+        accumulated = 0
+
+        for player in candidates:
+
+            accumulated += player["chance"] / total_chance
+
+            if roll < accumulated:
+
+                return player.copy()
+
+        return None
+
     def generate_offer(self, position=None):
 
         if position is None:
-            position = FORMATION[self.rng.randint(0, len(FORMATION) - 1)]
+            position = FORMATION[
+                self.rng.randint(0, len(FORMATION) - 1)
+            ]
+
+        # 1. Intentar generar un jugador real
+        real_player = self.generate_real_player(position)
+
+        if real_player is not None:
+
+            name = real_player["name"]
+            talent = real_player["talent"]
+            
+
+            level = round(
+                self.market_reference_level()
+                * (
+                    MARKET_LEVEL_MIN
+                    + MARKET_LEVEL_SPREAD * self.rng.random()
+                )
+            )
+
+            level = max(1, min(NATURAL_MAX_LEVEL, level))
+
+            age = roll_age(name, talent, *AGE_MARKET)
+
+            offer = {
+                "id": self.next_offer_id,
+                "name": name,
+                "position": position,
+                "talent": talent,
+                "level": level,
+                "price": round(
+                    player_value(talent, level)
+                    * REAL_PLAYER_PRICE_MULT
+                    * MARKET_AGE_PRICE.get(age, 1.0)
+                ),
+                "frozen": False,
+                "trait": roll_trait(name, talent, position),
+                "age": age,
+                "country": real_player["country"],
+
+                # Identificación especial
+                "is_real_player": True,
+                "real_player_id": real_player["id"]
+            }
+
+            self.next_offer_id += 1
+
+            return offer
+
+        # 2. GENERACIÓN NORMAL (TU CÓDIGO ORIGINAL)
 
         first = FIRST_NAMES[self.rng.randint(0, len(FIRST_NAMES) - 1)]
         last = LAST_NAMES[self.rng.randint(0, len(LAST_NAMES) - 1)]
@@ -4713,6 +4854,7 @@ class Game:
                 + MARKET_LEVEL_SPREAD * self.rng.random()
             )
         )
+
         level = max(1, min(NATURAL_MAX_LEVEL, level))
 
         name = f"{first} {last}"
@@ -4725,12 +4867,15 @@ class Game:
             "talent": talent,
             "level": level,
             "price": round(
-                player_value(talent, level) * MARKET_AGE_PRICE.get(age, 1.0)
+                player_value(talent, level)
+                * MARKET_AGE_PRICE.get(age, 1.0)
             ),
             "frozen": False,
             "trait": roll_trait(name, talent, position),
             "age": age,
-            "country": guess_country(name, None, self.home_country())
+            "country": guess_country(name, None, self.home_country()),
+            "is_real_player": False,
+            "real_player_id": None
         }
 
         self.next_offer_id += 1
