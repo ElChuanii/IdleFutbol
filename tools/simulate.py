@@ -18,6 +18,8 @@ Ejemplos:
     python tools/simulate.py --policy full --seed 1-60 --no-bids
     python tools/simulate.py --policy full --seed 1-60 \\
         --no-objectives --no-events --no-confines
+    python tools/simulate.py --policy full --seed 1-60 \\
+        --no-tournaments --no-rivals --no-windows
     python tools/simulate.py --policy full --seed 1-20 --sessions 36 \\
         --prestige 2
 
@@ -42,7 +44,7 @@ from game import (  # noqa: E402
     stadium_income,
     POSITIONS, REGION_ORDER, MARKET_SEARCH_SLOTS, SCOUT_SLOTS,
     market_search_cost, scout_cost, LOWEST_DIVISION, MARKET_FREEZE_SLOTS,
-    BENCH_SIZE, in_special_training
+    BENCH_SIZE, unavailable
 )
 
 
@@ -102,8 +104,19 @@ def offer_ceiling(offer):
 # ======================================================
 
 YOUTH_TRAIN = {"on": False}
+YOUTH_LOANS = {"on": True}
+RENEW_SHARE = 0.5
 RIVAL_BIDS = {"on": False}
 YOUTH_TRAIN_SHARE = 0.10
+
+
+def years_left(player):
+    """Temporadas hasta el retiro (estrellas e ídolos: nunca)."""
+
+    if player.get("retire_age") is None:
+        return 10 ** 6
+
+    return player["retire_age"] - player["age"]
 
 
 class Bot:
@@ -259,14 +272,14 @@ class Bot:
 
         soon = [
             p["position"] for p in game.players
-            if p["retire_age"] - p["age"] <= RETIRE_WARNING
+            if years_left(p) <= RETIRE_WARNING
         ]
 
         for player in game.bench:
 
             if (
                 player["position"] in soon
-                and player["retire_age"] - player["age"] > RETIRE_WARNING
+                and years_left(player) > RETIRE_WARNING
             ):
                 soon.remove(player["position"])
 
@@ -314,7 +327,7 @@ class Bot:
                 game.bench,
                 key=lambda p: (
                     p["position"] in needed
-                    and p["retire_age"] - p["age"] > RETIRE_WARNING,
+                    and years_left(p) > RETIRE_WARNING,
                     player_ceiling(p)
                 )
             )
@@ -324,6 +337,24 @@ class Bot:
             game.sell_player(displaced["id"])
 
             self.sales += game.coins - before
+
+    def renew_contracts(self, everyone=False):
+        """v42: renueva a los titulares que están en su último año (o que
+        ya quieren irse) si cuesta menos de la mitad de las monedas. Los
+        suplentes se dejan ir: la oferta segura los paga entera."""
+
+        game = self.game
+
+        for player in game.expiring_players():
+
+            if not game.is_starter(player["id"]):
+                continue
+
+            if not everyone and not player.get("wants_out"):
+                continue
+
+            if game.renew_cost(player) <= RENEW_SHARE * game.coins:
+                game.renew_contract(player["id"])
 
     def accept_bids(self):
         """Acepta toda oferta por un suplente y ninguna por un titular."""
@@ -376,7 +407,7 @@ class Bot:
             return
 
         game = self.game
-        ready = [p for p in game.players if not in_special_training(p)]
+        ready = [p for p in game.players if not unavailable(p)]
 
         if not ready:
             return
@@ -501,6 +532,13 @@ class Bot:
                 continue
 
             ready = youth["level"] >= game.academy_level_cap()
+
+            # v42: los que todavía no están listos se ceden a ganar rodaje
+            if (
+                not ready and YOUTH_LOANS["on"] and not youth.get("loan")
+                and youth["age"] >= game_module.LOAN_MIN_AGE
+            ):
+                game.loan_youth(youth["id"])
 
             if ready and game.promote_youth(youth["id"], worst["id"]):
 
@@ -690,6 +728,8 @@ class Bot:
         self.pick_style()
         self.pick_captain()
 
+        self.renew_contracts()
+
         if self.bids:
             self.accept_bids()
 
@@ -730,7 +770,7 @@ def cup_trophies(game):
 def run(seed, policy, sessions, offline_hours, rounds, player_income=True,
         v4=True, cup=True, freeze=True, auto=True, tactics=True, bids=True,
         objectives=True, events=True, confines=True, prestige=0,
-        captain=True):
+        captain=True, tournaments=True):
 
     game = Game(rng=random.Random(seed), now=0.0)
     bot = Bot(
@@ -860,7 +900,18 @@ def run(seed, policy, sessions, offline_hours, rounds, player_income=True,
 
             # Los Confines y la copa se juegan apenas se puede (cada partido
             # suma un cooldown)
-            if confines and game.confines_unlocked():
+            # Los torneos (Supercopa, Verano, Mundial) van primero, como
+            # en el cuerpo técnico
+            tournament = game.next_tournament() if tournaments else None
+
+            if tournament is not None:
+
+                ok = game.play_tournament(tournament, now)
+                origin["cups"] += game.coins - before - (
+                    tally["events"] - events_before
+                )
+
+            elif confines and game.confines_unlocked():
 
                 ok = game.play_confines(now)
                 origin["confines"] += game.coins - before - (
@@ -879,6 +930,7 @@ def run(seed, policy, sessions, offline_hours, rounds, player_income=True,
 
             elif game.league["finished"]:
 
+                bot.renew_contracts(everyone=True)
                 game.next_season()
                 ok = False
 
@@ -1157,6 +1209,43 @@ def main():
         help="el bot refunda hasta N veces apenas puede"
     )
     parser.add_argument(
+        "--no-contracts", action="store_true",
+        help="apaga los contratos y renovaciones (v42)"
+    )
+    parser.add_argument(
+        "--no-loans", action="store_true",
+        help="el bot no cede juveniles (v42)"
+    )
+    parser.add_argument(
+        "--no-dreams", action="store_true",
+        help="apaga los sueños de los canteranos (v42)"
+    )
+    parser.add_argument(
+        "--no-fans", action="store_true",
+        help="apaga la hinchada (v42)"
+    )
+    parser.add_argument(
+        "--no-board", action="store_true",
+        help="apaga el objetivo de la directiva (v42)"
+    )
+    parser.add_argument(
+        "--no-tournaments", action="store_true",
+        help="apaga Supercopa, Torneo de Verano y Mundial de Clubes (v43)"
+    )
+    parser.add_argument(
+        "--no-rivals", action="store_true",
+        help="los rivales de primera no se refuerzan (v43)"
+    )
+    parser.add_argument(
+        "--no-windows", action="store_true",
+        help="sin ventanas de pases ni ofertas especiales (v43)"
+    )
+    parser.add_argument(
+        "--no-incidents", action="store_true",
+        help="sin lesiones ni rojas (v44); el bot nunca decide en el "
+             "entretiempo ni patea penales a mano"
+    )
+    parser.add_argument(
         "--youth-train", action="store_true",
         help="el bot entrena juveniles (máx. 10%% de sus monedas por sesión)"
     )
@@ -1170,7 +1259,24 @@ def main():
         game_module.CHEMISTRY_CAP = args.chem_cap
 
     RIVAL_BIDS["on"] = args.rival_bids
+    YOUTH_LOANS["on"] = not args.no_loans
+
+    for flag, name in (
+        (args.no_contracts, "CONTRACTS_ENABLED"),
+        (args.no_dreams, "DREAMS_ENABLED"),
+        (args.no_fans, "FANS_ENABLED"),
+        (args.no_board, "BOARD_ENABLED"),
+        (args.no_tournaments, "TOURNAMENTS_ENABLED"),
+        (args.no_rivals, "RIVALS_ENABLED"),
+        (args.no_windows, "WINDOWS_ENABLED")
+    ):
+        if flag:
+            setattr(game_module, name, 0)
+
     YOUTH_TRAIN["on"] = args.youth_train
+
+    if args.no_incidents:
+        game_module.INCIDENTS_ENABLED = False
 
     if args.no_events:
         game_module.EVENT_CHANCE = 0.0
@@ -1214,7 +1320,8 @@ def main():
             auto=not args.no_auto, tactics=not args.no_tactics,
             bids=not args.no_bids, objectives=not args.no_objectives,
             events=not args.no_events, confines=not args.no_confines,
-            prestige=args.prestige, captain=not args.no_captain
+            prestige=args.prestige, captain=not args.no_captain,
+            tournaments=not args.no_tournaments
         )
         results.append(result)
 

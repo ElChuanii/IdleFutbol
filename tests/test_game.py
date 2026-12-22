@@ -4696,7 +4696,9 @@ class ScorerTests(unittest.TestCase):
 
         game = Game(rng=random.Random(8))
 
-        play_season(game)
+        # Sin lesiones: todos juegan las 14 fechas
+        with patch.object(game_module, "INCIDENTS_ENABLED", False):
+            play_season(game)
 
         goals = sum(p["goals"] for p in game.players)
 
@@ -4794,8 +4796,10 @@ class ScorerTests(unittest.TestCase):
         normal = Game(rng=random.Random(6))
         other = Game(rng=random.Random(6))
 
-        # La forma sí cambia los resultados: se congela en los dos
-        with patch.object(Game, "update_form", lambda self: None):
+        # La forma sí cambia los resultados: se congela en los dos (y sin
+        # incidencias: sus tiradas también salen de un generador propio)
+        with patch.object(Game, "update_form", lambda self: None), \
+                patch.object(game_module, "INCIDENTS_ENABLED", False):
             play_season(normal)
 
             with patch.object(
@@ -5090,7 +5094,9 @@ class AwardTests(unittest.TestCase):
         self.assertEqual(
             paid, AWARD_BOOT + AWARD_GLOVE + AWARD_BREAKTHROUGH
         )
-        self.assertEqual(game.coins, coins + result["prize"] + paid)
+        bonus = result.get("board", {}).get("bonus", 0)
+
+        self.assertEqual(game.coins, coins + result["prize"] + paid + bonus)
         self.assertEqual(
             game.players[9]["awards"], [{"key": "boot", "season": 1}]
         )

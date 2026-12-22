@@ -226,6 +226,8 @@
 
                 <div class="next-match" id="next-match"></div>
 
+                <div class="pause-panel hidden" id="pending-panel" aria-live="polite"></div>
+
                 <div class="match-mode" id="match-mode" role="group" aria-label="Al jugar un partido">
 
                     <span class="match-mode-label">Al jugar:</span>
@@ -239,6 +241,14 @@
                     </div>
 
                 </div>
+
+                <label class="halftime-toggle" id="halftime-toggle">
+
+                    <input type="checkbox" id="halftime-check">
+
+                    <span>Decidir en el entretiempo</span>
+
+                </label>
 
                 <button class="btn-play" id="match-btn">
 
@@ -267,6 +277,36 @@
                 </button>
 
                 <p class="cup-note confines-note hidden" id="confines-note"></p>
+
+                <button class="btn-play btn-confines btn-tournament hidden" id="tour-supercup-btn" data-kind="supercup">
+
+                    <span class="btn-play-fill" id="tour-supercup-fill"></span>
+
+                    <span class="btn-play-label" id="tour-supercup-label">Ver Supercopa</span>
+
+                </button>
+
+                <p class="cup-note confines-note tournament-note hidden" id="tour-supercup-note"></p>
+
+                <button class="btn-play btn-confines btn-tournament hidden" id="tour-summer-btn" data-kind="summer">
+
+                    <span class="btn-play-fill" id="tour-summer-fill"></span>
+
+                    <span class="btn-play-label" id="tour-summer-label">Ver Torneo de Verano</span>
+
+                </button>
+
+                <p class="cup-note confines-note tournament-note hidden" id="tour-summer-note"></p>
+
+                <button class="btn-play btn-confines btn-tournament hidden" id="tour-worlds-btn" data-kind="worlds">
+
+                    <span class="btn-play-fill" id="tour-worlds-fill"></span>
+
+                    <span class="btn-play-label" id="tour-worlds-label">Ver Mundial de Clubes</span>
+
+                </button>
+
+                <p class="cup-note confines-note tournament-note hidden" id="tour-worlds-note"></p>
 
                 <div class="effect-line hidden" id="effects-line"></div>
 
@@ -341,6 +381,8 @@
             <span class="hint" id="league-progress"></span>
 
             <div class="progress"><div class="progress-fill" id="league-bar"></div></div>
+
+            <div class="club-life" id="club-life"></div>
 
         </div>
 
@@ -481,6 +523,8 @@
 
             </div>
 
+            <button class="btn-small reroll-btn" id="market-reroll" data-action="market-reroll" title="Renová la vidriera ahora (los congelados se quedan)">Volver a ojear</button>
+
             <span class="freeze-count" id="freeze-count" title="Los congelados se quedan en la vidriera cuando se renueva"></span>
 
         </div>
@@ -506,6 +550,10 @@
             <div class="search-slots" id="search-slots"></div>
 
         </div>
+
+        <div class="window-banner hidden" id="window-banner"></div>
+
+        <div class="market-grid hidden" id="market-window"></div>
 
         <div class="market-grid" id="market-offers"></div>
 
@@ -701,6 +749,8 @@
         <div class="vw-shoot hidden" id="vw-shoot"></div>
 
         <ul class="vw-feed" id="vw-feed" aria-live="polite"></ul>
+
+        <div class="vw-pause hidden" id="vw-pause"></div>
 
         <div class="vw-end hidden" id="vw-end"></div>
 

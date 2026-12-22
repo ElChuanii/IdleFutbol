@@ -109,6 +109,8 @@ const PEN_MS = 450;
 
 const CUP_STAGES = ["Cuartos de final", "Semifinal", "Final"];
 
+const TOURNAMENT_KINDS = ["supercup", "summer", "worlds"];
+
 const TROPHY_COLORS = {
     8: {name: "barro", main: "#9a7253", dark: "#5e4430", light: "#c9a27c"},
     7: {name: "cobre", main: "#d17a4a", dark: "#7d3d1c", light: "#f2a97f"},
@@ -1864,7 +1866,8 @@ function faceHtml(person, size, colors, className) {
     const spec = faceSpec(person.name || "?", person.age, person.country_region || person.region);
 
     return (
-        '<span class="face' + (className ? " " + className : "") + (size <= 28 ? " tiny" : "") + '"' +
+        '<span class="face' + (className ? " " + className : "") + (size <= 28 ? " tiny" : "") +
+        (person.eternal ? " eternal-aura" : person.real_player ? " star-aura" : "") + '"' +
         ' style="width:' + size + "px;height:" + size + 'px">' +
         faceSvg(spec, size, colors || FACE_NEUTRAL) + "</span>"
     );
@@ -2053,8 +2056,48 @@ function motivationsLeft() {
     return G && typeof G.motivations_left === "number" ? G.motivations_left : 0;
 }
 
+function contractSheetHtml(player) {
+    if (player.contract === null || player.contract === undefined) return "";
+
+    let line;
+
+    if (player.wants_out) {
+        line = '<span class="contract-badge out">Sin contrato</span> Quiere irse: juega con mala cara hasta que renueve.';
+    } else if (player.contract <= 1) {
+        line = '<span class="contract-badge last">Último año</span> Se le vence a fin de temporada.';
+    } else {
+        line = '<span class="contract-badge">' + player.contract + " temporadas</span> de contrato.";
+    }
+
+    const action = player.can_renew
+        ? '<button class="btn-small btn-positive" data-action="renew" data-id="' + player.id + '"' +
+              (busy || G.coins < player.renew_cost ? " disabled" : "") + ">Renovar " + money(player.renew_cost) + "</button>"
+        : "";
+
+    return '<div class="contract-row">' + '<div class="dt-note">' + line + "</div>" + action + "</div>";
+}
+
+function dreamSheetHtml(player) {
+    const dream = player.dream;
+
+    if (!dream) return "";
+
+    if (dream.done) {
+        return '<div class="dream-row done"><b>Sueño cumplido:</b> ' + esc(dream.text) +
+            " (+" + dream.bonus + " de techo)</div>";
+    }
+
+    return '<div class="dream-row"><b>Sueño:</b> ' + esc(dream.text) +
+        (dream.target > 1 ? " (" + dream.progress + "/" + dream.target + ")" : "") +
+        ' <small>Si lo cumple: +' + dream.bonus + " de techo y a jugar con alegría.</small></div>";
+}
+
 function formSheetNote(player) {
     const key = formKey(player);
+
+    if (player.wants_out) {
+        return '<div class="dt-note form-note bad">Quiere irse: no se lo puede motivar. Renovale el contrato.</div>';
+    }
 
     if (key === "good") {
         return '<div class="dt-note form-note good">En forma: ' +
@@ -2116,6 +2159,48 @@ function trainingIcon(player) {
         player.special_training + "</b></span>";
 }
 
+// V44: lesionados y suspendidos
+function hurtClass(player) {
+    return player.unavailable && !player.in_special_training ? " hurt" : "";
+}
+
+function hurtTitle(player) {
+    if (player.injured > 0) {
+        return "Lesionado: vuelve en " + player.injured + (player.injured === 1 ? " partido" : " partidos");
+    }
+
+    return "Suspendido por roja: se pierde " + player.suspended + (player.suspended === 1 ? " partido" : " partidos");
+}
+
+function hurtIcon(player) {
+    if (player.injured > 0) {
+        return '<span class="train-icon hurt-icon" title="' + hurtTitle(player) + '">✚<b>' + player.injured + "</b></span>";
+    }
+
+    if (player.suspended > 0) {
+        return '<span class="train-icon hurt-icon" title="' + hurtTitle(player) + '"><i class="redcard"></i><b>' +
+            player.suspended + "</b></span>";
+    }
+
+    return "";
+}
+
+function hurtSheetHtml(player) {
+    if (player.injured > 0) {
+        const ok = !busy && G.coins >= player.heal_cost && !G.pending_match;
+
+        return '<div class="dt-note hurt-note">' + esc(hurtTitle(player)) + ". No juega ni entra en el mejor equipo.</div>" +
+            '<button class="btn-train heal-btn" data-action="heal" data-id="' + player.id + '"' + (ok ? "" : " disabled") + ">" +
+            "Kinesiólogo ($" + player.heal_cost + ")</button>";
+    }
+
+    if (player.suspended > 0) {
+        return '<div class="dt-note hurt-note">' + esc(hurtTitle(player)) + ".</div>";
+    }
+
+    return "";
+}
+
 function specialRange(player) {
     const range = player.special_train_gain_range || [0, 0];
 
@@ -2157,6 +2242,11 @@ function playerSheetHtml(player) {
     }
 
     let status = "";
+
+    if (player.never_retires && !player.eternal) {
+        status += '<div class="dt-note eternal">' +
+            "Estrella mundial: nunca se retira ni pierde nivel por la edad.</div>";
+    }
 
     if (player.eternal) {
         status += '<div class="dt-note eternal">' +
@@ -2208,7 +2298,7 @@ function playerSheetHtml(player) {
             "</div>" +
         "</div>" +
         (player.in_special_training ? "" : formSheetNote(player)) +
-        specialSheetHtml(player) +
+        specialSheetHtml(player) + hurtSheetHtml(player) +
         '<div class="dt-level">Nv <b>' + player.level + " / " + player.level_cap + "</b></div>" +
         '<div class="bar"><div class="bar-fill" data-xp-fill="' + player.id + '"></div></div>' +
         '<div class="xp-text" data-xp-text="' + player.id + '"></div>' +
@@ -2218,6 +2308,8 @@ function playerSheetHtml(player) {
             factCell("Venta", "$" + player.sell_value) +
             factCell("Ingreso", "$" + payText(player.income_payout) + " / " + seconds(player.income_interval)) +
         "</div>" +
+        contractSheetHtml(player) +
+        dreamSheetHtml(player) +
         '<h4 class="dt-h">Carrera</h4>' +
         '<div class="dt-facts career">' +
             factCell("Partidos", player.matches) +
@@ -2494,6 +2586,7 @@ function updateGame(game) {
     renderEvent();
     renderAlerts();
     renderCooldown();
+    renderPausePanel();
     renderEconomy();
     renderXp();
     detectTitles();
@@ -2744,7 +2837,17 @@ function renderAlerts() {
 // =========================================================
 
 function rarityTag(player) {
-    return '<span class="rarity-tag">' + esc(player.rarity_name) + "</span>";
+    return '<span class="rarity-tag' + (player.eternal ? " eternal" : "") + '">' +
+        esc(player.rarity_name) + "</span>" + realTag(player);
+}
+
+function realTag(player) {
+    if (!player.real_player) return "";
+    const tier = player.real_tier || 3;
+    const stars = "★".repeat(Math.max(1, 5 - tier));
+    return ' <span class="real-tag tier-' + tier + '" title="Jugador real (' +
+        esc(player.real_tier_name || "Estrella") + '): hay uno solo en todo el juego">' +
+        stars + " " + esc(player.real_tier_name || "Estrella") + "</span>";
 }
 
 function traitChip(item, small) {
@@ -2814,12 +2917,13 @@ function tokenHtml(player, index, count) {
     const selected = player.id === selectedId ? " selected" : "";
 
     return (
-        '<button class="token rarity-' + player.rarity + selected + (player.in_special_training ? " training" : "") + '"' +
+        '<button class="token rarity-' + player.rarity + selected + (player.in_special_training ? " training" : "") + hurtClass(player) +
+            (player.eternal ? " eternal" : player.real_player ? " star" : "") + '"' +
         (player.in_special_training ? ' title="' + trainingTitle(player) + '"' : "") +
         ' style="left:' + left + "%;top:" + top + '%"' +
         ' data-action="select" data-id="' + player.id + '"' +
         ' data-float="' + player.id + '">' +
-            tokenFlags(player) + formIcon(player) + trainingIcon(player) +
+            tokenFlags(player) + formIcon(player) + trainingIcon(player) + hurtIcon(player) +
             (player.is_captain ? '<span class="cap-armband token-cap" title="Capitán del club">C</span>' : "") +
             '<span class="token-ring" data-pay-ring="' + player.id + '">' +
                 '<span class="token-core">' + faceHtml(player, 44, myColors(), "token-face") +
@@ -2890,14 +2994,14 @@ function ageLine(player) {
 
 function listCardHtml(player) {
     return (
-        '<div class="card rarity-' + player.rarity + (player.in_special_training ? " training" : "") + '" data-float="' + player.id + '"' +
+        '<div class="card rarity-' + player.rarity + (player.in_special_training ? " training" : "") + hurtClass(player) + '" data-float="' + player.id + '"' +
             (player.in_special_training ? ' title="' + trainingTitle(player) + '"' : "") + ">" +
             '<div class="card-top">' +
                 faceHtml(player, 48, myColors(), "card-face") +
                 '<div class="card-id"><span class="card-name">' + captainBadge(player) + playerFlagHtml(player.country) + esc(player.name) + "</span>" +
                     '<span class="card-sub">' + dorsalBadge(player) + roleOf(player) +
                     (player.age ? " · " + player.age + " años" : "") + "</span></div>" +
-                formIcon(player) + trainingIcon(player) +
+                formIcon(player) + trainingIcon(player) + hurtIcon(player) +
                 positionChips(player) +
             "</div>" +
             '<div class="card-level">Nv <b>' + player.level + " / " + player.level_cap + "</b> · OVR <b>" +
@@ -2968,7 +3072,7 @@ function renderSquad() {
     $("pitch-wrap").classList.toggle("hidden", view !== "pitch");
     $("squad-list").classList.toggle("hidden", view !== "list");
 
-    document.querySelectorAll(".switch-btn").forEach(button => {
+    document.querySelectorAll(".switch-btn[data-view]").forEach(button => {
         button.classList.toggle("active", button.dataset.view === view);
     });
 
@@ -3410,16 +3514,17 @@ function benchCardHtml(player) {
     }
 
     return (
-        '<div class="mini rarity-' + player.rarity + (player.in_special_training ? " training" : "") + '" data-float="' + player.id + '"' +
+        '<div class="mini rarity-' + player.rarity + (player.in_special_training ? " training" : "") + hurtClass(player) + '" data-float="' + player.id + '"' +
             (player.in_special_training ? ' title="' + trainingTitle(player) + '"' : "") + ">" +
             '<div class="mini-top">' +
                 faceHtml(player, 40, myColors(), "mini-face") +
                 '<b class="mini-ovr">' + Math.round(player.overall) + "</b>" +
-                formIcon(player) + trainingIcon(player) +
+                formIcon(player) + trainingIcon(player) + hurtIcon(player) +
                 positionChips(player) +
             "</div>" +
             '<div class="mini-name">' + captainBadge(player) + dorsalBadge(player) + playerFlagHtml(player.country) + esc(player.name) + "</div>" + miniBars(player) +
-            '<div class="mini-sub">Nv ' + player.level + " / " + player.level_cap + " · " + esc(player.rarity_name) + "</div>" +
+            '<div class="mini-sub">Nv ' + player.level + " / " + player.level_cap + " · " +
+                (player.eternal ? rarityTag(player) : esc(player.rarity_name)) + "</div>" +
             '<div class="card-tags">' + ageLine(player) + traitChip(player) + retireChip(player) + ageChip(player) + "</div>" +
             payRowHtml(player, true) +
             '<div class="mini-actions">' +
@@ -3591,6 +3696,7 @@ function renderCooldown() {
     button.disabled = busy || G.league.finished || remaining > 0;
 
     renderConfinesButton(remaining);
+    renderTournamentButtons(remaining);
 
     const cupButton = $("cup-btn");
     const note = $("cup-note");
@@ -3631,6 +3737,8 @@ function fixtureSide(name, isHome) {
 
 function renderMatch() {
     const next = G.league.next_match;
+
+    renderHalftimeToggle();
 
     if (next) {
         const mine = G.team.strength;
@@ -3890,13 +3998,19 @@ function renderLastMatch() {
     }
 }
 
+function cupLastStage(match) {
+    return match.stages ? match.stages - 1 : CUP_STAGES.length - 1;
+}
+
 function cupSummaryText(match) {
     let head;
 
-    if (match.advanced && match.stage >= CUP_STAGES.length - 1) {
-        head = "¡CAMPEONES DE LA " + match.cup_name.toUpperCase() + "!";
+    if (match.advanced && match.stage >= cupLastStage(match)) {
+        head = "¡CAMPEONES " + (match.cup_article === "el" ? "DEL " : "DE LA ") + match.cup_name.toUpperCase() + "!";
     } else if (match.advanced) {
-        head = "¡Pasaste a " + (match.stage === 0 ? "la semifinal" : "la final") + "!";
+        head = "¡Pasaste a " + (match.next_stage_name
+            ? "la " + match.next_stage_name.toLowerCase()
+            : (match.stage === 0 ? "la semifinal" : "la final")) + "!";
     } else {
         head = "Quedaste eliminado en " + match.stage_name.toLowerCase() + ".";
     }
@@ -3916,7 +4030,7 @@ function matchSummaryInfo(match) {
     const reward = "Premio $" + match.reward + detail + ".";
 
     if (match.competition !== "league") {
-        const crowned = match.advanced && match.stage >= CUP_STAGES.length - 1;
+        const crowned = match.advanced && match.stage >= cupLastStage(match);
 
         return {
             cls: "cup" + (crowned ? " champion" : ""),
@@ -4909,6 +5023,9 @@ function viewerEventPlays(plays) {
     return map;
 }
 
+// Fichas del visor: 28% más chicas que la medida original
+const VIEW_DOT_SCALE = 0.72;
+
 function viewerPitchSvg(teams, kits) {
     let svg = "";
 
@@ -4945,18 +5062,18 @@ function viewerPitchSvg(teams, kits) {
             const ink = viewerInk(fill);
 
             svg +=
-                '<g class="vw-dot" data-d="' + side + index + '">' +
+                '<g class="vw-dot" data-d="' + side + index + '"><g transform="scale(' + VIEW_DOT_SCALE + ')">' +
                 '<ellipse cx="0.3" cy="2.1" rx="2.3" ry="0.9" fill="rgba(0,0,0,0.3)"/>' +
                 '<circle r="2.45" fill="' + fill + '" stroke="' + edge + '" stroke-width="0.7"/>' +
                 (patterned
                     ? '<g clip-path="url(#vw-dot-clip)" fill="' + kit.s + '">' + kitShapes(kit.pattern, -2.45, -2.45, 4.9, 4.9) + "</g>"
                     : "") +
-                '<text y="0.95" text-anchor="middle" font-size="2.7" font-weight="700" fill="' + ink + '"' +
+                '<text y="0.95" text-anchor="middle" font-size="3.6" font-weight="700" fill="' + ink + '"' +
                 (patterned
                     ? ' stroke="' + (ink === "#ffffff" ? "rgba(10,16,24,0.7)" : "rgba(255,255,255,0.7)") +
                       '" stroke-width="0.45" paint-order="stroke"'
                     : "") +
-                ">" + dot.person.num + "</text></g>";
+                ">" + dot.person.num + "</text></g></g>";
         });
     }
 
@@ -5036,6 +5153,8 @@ function viewerBuild(tl, match) {
         clock: "",
         replay: null,
         ended: false,
+        decide: false,
+        manualPens: false,
         static: !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     };
 }
@@ -5168,8 +5287,16 @@ function viewerApply(event, index) {
     }
 
     if (event.kind === "halftime") {
-        v.pause = 1500;
         v.half = true;
+
+        if (v.decide) {
+            viewerStartDecision();
+            return;
+        }
+
+        v.pause = 1500;
+    } else if (event.kind === "red" || event.kind === "injury") {
+        viewerIncident(event);
     } else if (isGoalEvent(event)) {
         viewerGoal(event, !!play);
     } else if (!play && event.side && ["chance", "post", "corner", "save"].includes(event.kind)) {
@@ -5231,6 +5358,11 @@ function viewerKick(event) {
 
 function viewerEndRegular() {
     const v = viewer;
+
+    if (v.manualPens) {
+        viewerStartPenalties();
+        return;
+    }
 
     if (!v.penalties.length) {
         viewerFinish();
@@ -5315,7 +5447,7 @@ function viewerTick(stamp) {
     v.ms += sdt;
 
     try {
-        if (v.stage === "play") viewerPlay(sdt); else viewerPens();
+        if (v.stage === "play") viewerPlay(sdt); else if (v.stage === "pens") viewerPens();
 
         if (!v.ended && !v.static) viewerMove(sdt);
     } catch (error) {
@@ -5510,6 +5642,8 @@ function viewerFinish() {
 
     if (!v || v.ended) return;
 
+    if (v.stage === "decide" || v.stage === "penalty") return;
+
     if (v.replay) {
         v.replay = null;
         v.speed = 1;
@@ -5570,10 +5704,15 @@ function setViewerSpeed(value) {
     }
 }
 
-function openViewer(tl, match) {
+function openViewer(tl, match, paused) {
     const built = viewerBuild(tl, match);
 
+    built.decide = !!paused && paused.phase === "halftime";
+    built.manualPens = !!paused && paused.phase === "shootout";
+
     viewer = built;
+
+    $("vw-pause").classList.add("hidden");
 
     $("vw-comp").textContent = viewerCompLabel(match);
     $("vw-classic").classList.toggle("hidden", !match.classic);
@@ -5651,18 +5790,20 @@ function setMatchMode(mode) {
     }
 
     if (G) renderCooldown();
+
+    renderHalftimeToggle();
 }
 
 function playVerb() {
     return matchMode === "watch" ? "Ver" : "Simular";
 }
 
-async function playMatch(url) {
+async function playMatch(url, extra) {
     if (matchMode !== "watch") {
         instantNext = true;
 
         try {
-            await post(url, {}, true);
+            await post(url, extra || {}, true);
         } finally {
             instantNext = false;
         }
@@ -5680,7 +5821,9 @@ async function playMatch(url) {
         const response = await fetch(url, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({watch: true})
+            body: JSON.stringify(Object.assign(
+                {watch: true}, G && G.halftime_decide ? {halftime: true} : {}, extra || {}
+            ))
         });
 
         data = await response.json();
@@ -5695,14 +5838,16 @@ async function playMatch(url) {
 
     let opened = false;
 
-    if (data.success && data.timeline && data.game && data.game.last_match) {
+    const paused = data.game ? data.game.pending_match : null;
+
+    if (data.success && data.timeline && data.game && (paused || data.game.last_match)) {
         pendingGame = data.game;
         watching = true;
         watchPending = false;
         revealing = true;
 
         try {
-            openViewer(data.timeline, data.game.last_match);
+            openViewer(data.timeline, paused ? paused.match : data.game.last_match, paused);
             opened = true;
         } catch (error) {
             console.error(error);
@@ -5732,6 +5877,468 @@ async function playMatch(url) {
     setBusy(false);
 }
 
+// =========================================================
+// V44: ENTRETIEMPO, PENALES A MANO E INCIDENCIAS
+// =========================================================
+
+let decide = null;
+let decideKey = "";
+let penPick = {shot: null, dive: null};
+
+function liveGame() {
+    return (watching || watchPending) && pendingGame ? pendingGame : G;
+}
+
+function pausedMatch() {
+    const g = liveGame();
+
+    return g ? g.pending_match : null;
+}
+
+function pauseKey(pend) {
+    return pend.phase + "|" + pend.label + "|" + pend.match.home + "|" + pend.match.away;
+}
+
+function pauseOption(value, label, selected, disabled) {
+    return '<option value="' + value + '"' + (selected ? " selected" : "") + (disabled ? " disabled" : "") + ">" + esc(label) + "</option>";
+}
+
+function pauseSubRow(g, row, index) {
+    const used = decide.subs.reduce((all, item) => all.concat([item.out, item.in]), []);
+    const out = g.players.find(p => p.id === row.out) || null;
+    let outs = pauseOption("", "Sale…", row.out === null, false);
+
+    for (const p of g.players) {
+        const taken = used.includes(p.id) && p.id !== row.out;
+
+        outs += pauseOption(p.id, p.name + " (" + p.position + " " + Math.round(p.overall) + ")", p.id === row.out, taken);
+    }
+
+    let ins = pauseOption("", "Entra…", row.in === null, false);
+
+    for (const b of g.bench) {
+        const fits = !out || b.position === out.position || b.position2 === out.position;
+        const taken = used.includes(b.id) && b.id !== row.in;
+
+        if (!fits) continue;
+
+        ins += pauseOption(b.id, b.name + " (" + b.position + " " + Math.round(b.overall) + ")" +
+            (b.unavailable ? " · no disponible" : ""), b.id === row.in, taken || b.unavailable);
+    }
+
+    return (
+        '<div class="pz-row">' +
+            '<select class="pz-select" data-pz="out" data-i="' + index + '" aria-label="Sale">' + outs + "</select>" +
+            '<span class="pz-arrow">→</span>' +
+            '<select class="pz-select" data-pz="in" data-i="' + index + '" aria-label="Entra">' + ins + "</select>" +
+            '<button type="button" class="pz-x" data-pz="drop" data-i="' + index + '" aria-label="Sacar cambio">×</button>' +
+        "</div>"
+    );
+}
+
+function pauseHalftimeHtml(g, pend) {
+    const tactics = g.tactics;
+    const match = pend.match;
+    const mine = match.player_is_home ? match.home_goals : match.away_goals;
+    const theirs = match.player_is_home ? match.away_goals : match.home_goals;
+    const rival = match.player_is_home ? match.away : match.home;
+    const formationChanged = decide.formation !== tactics.formation;
+    let styles = "";
+    let formations = "";
+
+    for (const s of tactics.styles) styles += pauseOption(s.key, s.name, s.key === decide.style, false);
+
+    for (const f of tactics.formations) {
+        formations += pauseOption(f.key, f.key + (f.available ? "" : " (falta " + f.missing + ")"), f.key === decide.formation, !f.available);
+    }
+
+    let subs = "";
+
+    if (formationChanged) {
+        subs = '<p class="pz-note">Con otra formación no se hacen cambios: elegí una cosa o la otra.</p>';
+    } else {
+        decide.subs.forEach((row, index) => { subs += pauseSubRow(g, row, index); });
+
+        if (decide.subs.length < pend.max_subs) {
+            subs += '<button type="button" class="pz-add" data-pz="add">+ Agregar cambio (' +
+                decide.subs.length + "/" + pend.max_subs + ")</button>";
+        }
+    }
+
+    return (
+        '<div class="pz-head"><b>Entretiempo</b><span class="pz-score">' + mine + " - " + theirs + " vs " + esc(rival) + "</span></div>" +
+        '<div class="pz-grid">' +
+            '<label class="pz-field"><span>Estilo</span><select class="pz-select" data-pz="style">' + styles + "</select></label>" +
+            '<label class="pz-field"><span>Formación</span><select class="pz-select" data-pz="formation">' + formations + "</select></label>" +
+        "</div>" +
+        '<div class="pz-subs">' + subs + "</div>" +
+        '<button type="button" class="vw-btn pz-go" data-pz="resume">Seguir</button>' +
+        '<p class="pz-note">Si no elegís nada, el partido sigue solo en ' + Math.round(pend.timeout / 60) + " minutos.</p>"
+    );
+}
+
+function pauseSideButtons(name, current) {
+    const labels = {L: "Izquierda", C: "Centro", R: "Derecha"};
+    let html = "";
+
+    for (const side of ["L", "C", "R"]) {
+        html += '<button type="button" class="pz-pick' + (current === side ? " active" : "") + '" data-pz="' + name +
+            '" data-side="' + side + '" aria-pressed="' + (current === side ? "true" : "false") + '">' + labels[side] + "</button>";
+    }
+
+    return html;
+}
+
+function pausePenaltyHtml(pend) {
+    const so = pend.shootout;
+    const match = pend.match;
+    const mineHome = match.player_is_home;
+    const mine = mineHome ? so.home : so.away;
+    const theirs = mineHome ? so.away : so.home;
+    const total = Math.max(so.kicks, so.pairs + 1);
+    const sudden = so.pairs >= so.kicks;
+    const ready = penPick.shot && penPick.dive;
+
+    return (
+        '<div class="pz-head"><b>' + (sudden ? "Muerte súbita" : "Penal " + Math.min(so.pairs + 1, total) + " de " + so.kicks) + "</b>" +
+            '<span class="pz-score">' + mine + " - " + theirs + "</span></div>" +
+        '<div class="pz-label">Tu pateador: ¿hacia dónde tira?</div>' +
+        '<div class="pz-picks" role="group" aria-label="Tu tiro">' + pauseSideButtons("shot", penPick.shot) + "</div>" +
+        '<div class="pz-label">Tu arquero: ¿hacia dónde se tira?</div>' +
+        '<div class="pz-picks" role="group" aria-label="Tu arquero">' + pauseSideButtons("dive", penPick.dive) + "</div>" +
+        '<button type="button" class="vw-btn pz-go" data-pz="kick"' + (ready ? "" : " disabled") + ">Patear</button>" +
+        '<p class="pz-note">Si el arquero rival se tira para el mismo lado, el tiro casi seguro se ataja. Lo mismo te pasa a vos.</p>'
+    );
+}
+
+function pauseHtml(g, pend) {
+    return pend.phase === "halftime" ? pauseHalftimeHtml(g, pend) : pausePenaltyHtml(pend);
+}
+
+function pauseHost() {
+    return viewer && !viewer.ended ? $("vw-pause") : $("pending-panel");
+}
+
+function renderPausePanel() {
+    const page = $("pending-panel");
+    const inViewer = $("vw-pause");
+    const g = liveGame();
+    const pend = g ? g.pending_match : null;
+    const host = pauseHost();
+    const other = host === page ? inViewer : page;
+
+    other.classList.add("hidden");
+    document.body.classList.toggle("has-pending", !!(G && G.pending_match));
+
+    // La pausa del visor solo se muestra en la decisión; el resto del partido corre
+    const showable = pend && (host === page ? !viewer && !watchPending
+        : viewer.stage === "decide" || viewer.stage === "penalty");
+
+    if (!showable) {
+        host.classList.add("hidden");
+        return;
+    }
+
+    if (decideKey !== pauseKey(pend) || !decide) {
+        decideKey = pauseKey(pend);
+        decide = {style: g.tactics.style, formation: g.tactics.formation, subs: []};
+        penPick = {shot: null, dive: null};
+    }
+
+    host.className = (host === page ? "pause-panel" : "vw-pause") + " pz-" + pend.phase;
+    host.innerHTML = '<div class="pz-label-top">' + esc(pend.label) + "</div>" + pauseHtml(g, pend);
+}
+
+function pauseHandle(data) {
+    if (!data || data.success === false) return;
+
+    const v = viewer;
+
+    if (v && !v.ended) {
+        const paused = data.game ? data.game.pending_match : null;
+
+        if (paused && data.timeline) {
+            viewerContinue(data.timeline, paused.match, paused.phase === "shootout");
+        } else if (!paused && data.timeline && data.game.last_match) {
+            viewerContinue(data.timeline, data.game.last_match, false);
+        } else if (!paused && data.game && data.game.last_match) {
+            v.match = data.game.last_match;
+            v.stage = "play";
+            viewerFinish();
+        }
+
+        return;
+    }
+
+    renderPausePanel();
+}
+
+async function pauseSend(url, body) {
+    instantNext = !viewer;
+
+    let data = null;
+
+    try {
+        data = await post(url, body, true);
+    } finally {
+        instantNext = false;
+    }
+
+    pauseHandle(data);
+}
+
+function pauseSubsBody() {
+    const subs = [];
+
+    for (const row of decide.subs) {
+        if (row.out !== null && row.in !== null) subs.push({out: row.out, in: row.in});
+    }
+
+    return subs;
+}
+
+function pauseChange(event) {
+    const el = event.target.closest("[data-pz]");
+
+    if (!el || !decide) return;
+
+    const kind = el.dataset.pz;
+    const index = parseInt(el.dataset.i, 10);
+    const value = el.value === "" ? null : parseInt(el.value, 10);
+
+    if (kind === "style") decide.style = el.value;
+    else if (kind === "formation") decide.formation = el.value;
+    else if (kind === "out") {
+        decide.subs[index].out = value;
+        decide.subs[index].in = null;
+    } else if (kind === "in") decide.subs[index].in = value;
+    else return;
+
+    renderPausePanel();
+}
+
+function pauseClick(event) {
+    const el = event.target.closest("[data-pz]");
+
+    if (!el || el.tagName === "SELECT" || !decide) return;
+
+    const kind = el.dataset.pz;
+    const g = liveGame();
+    const pend = pausedMatch();
+
+    if (!pend) return;
+
+    if (kind === "add") {
+        decide.subs.push({out: null, in: null});
+        renderPausePanel();
+    } else if (kind === "drop") {
+        decide.subs.splice(parseInt(el.dataset.i, 10), 1);
+        renderPausePanel();
+    } else if (kind === "shot" || kind === "dive") {
+        penPick[kind] = el.dataset.side;
+        renderPausePanel();
+    } else if (kind === "resume") {
+        const body = {};
+
+        if (decide.style !== g.tactics.style) body.style = decide.style;
+        if (decide.formation !== g.tactics.formation) body.formation = decide.formation;
+        else if (pauseSubsBody().length) body.subs = pauseSubsBody();
+
+        el.disabled = true;
+        pauseSend("api/match/resume", body).then(renderPausePanel);
+    } else if (kind === "kick" && penPick.shot && penPick.dive) {
+        const pick = penPick;
+
+        penPick = {shot: null, dive: null};
+        el.disabled = true;
+        pauseSend("api/match/penalty", {shot: pick.shot, dive: pick.dive}).then(renderPausePanel);
+    }
+}
+
+// ---- visor: entretiempo y penales a mano ----
+
+function viewerStartDecision() {
+    const v = viewer;
+
+    v.stage = "decide";
+    v.t = 45;
+    v.half = true;
+    v.cardOn = false;
+    v.scorer = null;
+
+    viewerReleaseRun();
+    viewerClock("ET");
+
+    $("vw-skip").classList.add("hidden");
+    $("vw-goal").classList.add("hidden");
+
+    decideKey = "";
+    renderPausePanel();
+}
+
+function viewerStartPenalties() {
+    const v = viewer;
+
+    viewerReleaseRun();
+
+    v.stage = "penalty";
+    v.cardOn = false;
+    v.scorer = null;
+    v.kicks = {home: [], away: []};
+    v.penalties = [];
+    v.penNow = [0, 0];
+
+    viewerClock("PEN");
+    viewerShootHtml();
+    $("vw-shoot").classList.remove("hidden");
+    $("vw-skip").classList.add("hidden");
+    $("vw-goal").classList.add("hidden");
+    viewerScore();
+
+    decideKey = "";
+    renderPausePanel();
+}
+
+// Sigue con la línea de tiempo completa (después del entretiempo o de una tanda)
+function viewerContinue(tl, match, manualPens) {
+    const v = viewer;
+
+    if (v.stage === "penalty") {
+        viewerPenaltyUpdate(tl, match, manualPens);
+        return;
+    }
+
+    viewerReleaseRun();
+
+    v.tl = tl;
+    v.match = match;
+    v.plays = tl.plays || [];
+    v.evPlay = viewerEventPlays(v.plays);
+    v.events = tl.events;
+    v.phases = tl.phases;
+    v.penalties = tl.penalties || [];
+    v.decide = false;
+    v.manualPens = manualPens;
+    v.stage = "play";
+    v.half = false;
+    v.pause = 0;
+    v.t = 45;
+    v.pl = 0;
+    v.pi = -1;
+    v.evIdx = 0;
+
+    while (v.pl < v.plays.length && v.plays[v.pl].m <= 45) v.pl++;
+    while (v.pi + 1 < v.phases.length && v.phases[v.pi + 1].m <= 45) v.pi++;
+
+    const half = v.events.findIndex(e => e.kind === "halftime");
+
+    v.evIdx = half < 0 ? v.events.length : half + 1;
+
+    $("vw-pause").classList.add("hidden");
+    $("vw-skip").classList.remove("hidden");
+    viewerClock("46'");
+}
+
+function viewerPenaltyUpdate(tl, match, manualPens) {
+    const v = viewer;
+    const g = liveGame();
+    const pend = g ? g.pending_match : null;
+
+    if (manualPens && pend && pend.shootout) {
+        const events = pend.shootout.events;
+        const seen = v.kicks.home.length + v.kicks.away.length;
+
+        for (const kick of events.slice(seen)) {
+            v.kicks[kick.side].push(kick);
+            v.penNow = [kick.home, kick.away];
+            viewerPush(kick);
+        }
+
+        v.penalties = events.slice();
+        viewerShootHtml();
+        viewerScore();
+        renderPausePanel();
+        return;
+    }
+
+    v.match = match;
+    v.penalties = tl.penalties || [];
+    v.manualPens = false;
+    v.stage = "pens";
+    $("vw-pause").classList.add("hidden");
+    viewerFinish();
+}
+
+// Saltar al final: en el primer tiempo con decisión, hasta el entretiempo
+function viewerSkip() {
+    const v = viewer;
+
+    if (!v || v.ended) return;
+
+    if (v.replay) {
+        viewerFinish();
+        return;
+    }
+
+    if (v.stage === "decide" || v.stage === "penalty") return;
+
+    if (v.decide) {
+        while (v.evIdx < v.events.length) {
+            const event = v.events[v.evIdx++];
+
+            viewerPush(event);
+
+            if (isGoalEvent(event)) v.score[event.side === "home" ? 0 : 1]++;
+
+            if (event.kind === "halftime") break;
+        }
+
+        viewerScore();
+        viewerStartDecision();
+        return;
+    }
+
+    if (v.manualPens) {
+        v.score = [v.match.home_goals, v.match.away_goals];
+        viewerScore();
+        viewerEndRegular();
+        return;
+    }
+
+    viewerFinish();
+}
+
+function viewerIncident(event) {
+    const v = viewer;
+    const red = event.kind === "red";
+    const team = v.teams[event.side];
+    let dot = null;
+
+    if (event.scorer_id !== null && event.scorer_id !== undefined) {
+        dot = team.find(item => item.person.id === event.scorer_id) || null;
+    }
+
+    if (!dot) dot = team[1 + crestHash(event.scorer || String(event.minute)) % (team.length - 1)];
+
+    if (dot && dot.el) dot.el.classList.add(red ? "is-red" : "is-hurt");
+
+    v.pause = 1300;
+    viewerBanner(red ? "ROJA · " + event.minute + "'" : "LESIÓN · " + event.minute + "'");
+}
+
+function setHalftimeSetting(enabled) {
+    post("api/settings/halftime", {enabled: enabled}, true);
+}
+
+function renderHalftimeToggle() {
+    const box = $("halftime-toggle");
+
+    if (!box) return;
+
+    box.classList.toggle("hidden", matchMode !== "watch");
+    $("halftime-check").checked = !!(G && G.halftime_decide);
+}
+
 
 // =========================================================
 // LIGA
@@ -5745,8 +6352,58 @@ function trophyMark() {
     );
 }
 
+function clubLifeHtml() {
+    const fans = G.fans;
+    const board = G.board;
+    let html = "";
+
+    if (fans && fans.enabled) {
+        const tip = "Hinchada " + fans.value + "/100. Estadio " + (fans.income_pct >= 0 ? "+" : "") +
+            String(fans.income_pct).replace(".", ",") + "% de ingresos; de local " +
+            (fans.attack_pct >= 0 ? "+" : "") + String(fans.attack_pct).replace(".", ",") + "% de ataque.";
+
+        html +=
+            '<div class="life-item fans-meter" title="' + tip + '">' +
+                '<span class="life-label">Hinchada</span>' +
+                '<div class="progress"><div class="progress-fill fans-fill" style="transform:scaleX(' + (fans.value / 100) + ')"></div></div>' +
+                '<span class="life-value">' + esc(fans.label) + " · " + fans.value + "</span>" +
+            "</div>";
+    }
+
+    if (board) {
+        let state = "";
+
+        if (board.met === true) state = " met";
+        else if (board.met === false) state = " missed";
+        else if (board.position !== null && board.position !== undefined) state = board.on_track ? " on" : " off";
+
+        html +=
+            '<div class="life-item board-goal' + state + '" title="Si terminás en el puesto ' + board.target +
+                " o mejor, la directiva te da " + money(board.reward) + ". Si no, te descuenta el " +
+                board.penalty_pct + '% del premio de la temporada.">' +
+                '<span class="life-label">Directiva</span>' +
+                '<span class="life-value">Puesto ' + board.target + " o mejor" +
+                    (board.position ? " · hoy " + board.position + "°" : "") +
+                    " · +" + money(board.reward) + "</span>" +
+            "</div>";
+    }
+
+    return html;
+}
+
+function rivalBoostMark(name) {
+    const boosted = G.rivals && G.rivals.boosted ? G.rivals.boosted.find(r => r.name === name) : null;
+
+    if (!boosted) return "";
+
+    return ' <span class="boost-mark" title="Se reforzó con fichajes: +' + boosted.boost_pct +
+        '% de fuerza">▲ +' + boosted.boost_pct + "%</span>";
+}
+
 function renderLeague() {
     const league = G.league;
+
+    setHtml($("club-life"), clubLifeHtml());
 
     $("league-progress").textContent =
         "Fecha " + league.round + " de " + league.total_rounds;
@@ -5779,7 +6436,7 @@ function renderLeague() {
                 (row.classic
                     ? '<span class="classic-mark" title="Tu clásico: ' + classicPays().toLowerCase() + '">' + CLASSIC_FLAME + "</span>"
                     : "") +
-                countryFlagHtml(row.name) + "</span></td>" +
+                countryFlagHtml(row.name) + rivalBoostMark(row.name) + "</span></td>" +
             "<td>" + row.pj + '</td><td class="hide-sm">' + row.g + '</td><td class="hide-sm">' + row.e +
             '</td><td class="hide-sm">' + row.p + '</td><td class="hide-sm">' + row.gf +
             '</td><td class="hide-sm">' + row.gc + "</td><td>" + row.dg +
@@ -6025,6 +6682,10 @@ function historySeasonHtml(row) {
     if (row.cup) badges += '<span class="his-badge">Copa</span>';
     if (row.confines) badges += '<span class="his-badge">Confines</span>';
 
+    for (const kind of row.tournaments || []) {
+        badges += '<span class="his-badge">' + esc(tournamentName(kind)) + "</span>";
+    }
+
     return (
         '<li class="his-row' + (row.league ? " title" : "") + '">' +
             '<span class="his-season">T' + row.season + "</span>" +
@@ -6090,6 +6751,53 @@ function renderLeagueView() {
     });
 }
 
+function boardResultHtml(result) {
+    const board = result.board;
+
+    if (!board) return "";
+
+    return board.met
+        ? '<p class="board-result met">La directiva está contenta: pediste el puesto ' + board.target +
+          " o mejor y lo lograste. Bono: +" + money(board.bonus) + ".</p>"
+        : '<p class="board-result missed">La directiva pedía el puesto ' + board.target +
+          " o mejor. Te descontó " + money(board.cut) + " del premio.</p>";
+}
+
+function contractsPanelHtml() {
+    const info = G.contracts;
+
+    if (!info || !info.enabled || !info.expiring.length) return "";
+
+    let rows = "";
+    let affordable = 0;
+
+    for (const item of info.expiring) {
+        if (item.can_afford) affordable++;
+
+        rows +=
+            '<li class="contract-item' + (item.wants_out ? " out" : "") + '">' +
+                '<span class="ct-name"><b>' + esc(item.name) + '</b> <em>' + item.position + "</em></span>" +
+                '<span class="ct-left">' + (item.wants_out
+                    ? "quiere irse"
+                    : (item.left <= 0 ? "sin contrato" : "último año")) + "</span>" +
+                '<button class="btn-small btn-positive" data-action="renew" data-id="' + item.id + '"' +
+                    (busy || !item.can_afford ? " disabled" : "") + ">Renovar " + money(item.cost) + "</button>" +
+            "</li>";
+    }
+
+    return (
+        '<div class="contracts"><h3>Contratos por vencer</h3>' +
+            '<p class="note">Renovar suma ' + info.seasons + ' temporadas. Si el contrato llega a cero y no lo renovaste, ' +
+            "el jugador quiere irse. El cuerpo técnico renueva solo si alcanza la plata.</p>" +
+            "<ul>" + rows + "</ul>" +
+            (info.expiring.length > 1
+                ? '<button class="btn-small btn-positive" data-action="renew-all"' +
+                    (busy || !affordable ? " disabled" : "") + ">Renovar a todos los que alcance</button>"
+                : "") +
+        "</div>"
+    );
+}
+
 function renderSeasonEnd() {
     const panel = $("season-end");
     const result = G.season_result;
@@ -6149,7 +6857,9 @@ function renderSeasonEnd() {
         "<h2>" + titles[result.outcome] + "</h2>" +
         "<p>Terminaste en el puesto " + result.position +
         ". Premio de temporada: $" + result.prize + ".</p>" +
+        boardResultHtml(result) +
         awards +
+        contractsPanelHtml() +
         cupLine +
         retiring +
         '<button class="btn-main" data-action="next-season">Nueva temporada</button>');
@@ -6186,14 +6896,15 @@ function bracketTeamHtml(name, goals, pens, won, isMe) {
     );
 }
 
-function bracketTieHtml(tie, col, index) {
-    const rowStart = col === 0 ? 2 + index : (col === 1 ? 2 + index * 2 : 2);
-    const rowEnd = col === 0 ? rowStart + 1 : (col === 1 ? rowStart + 2 : 6);
+function bracketTieHtml(tie, col, index, total) {
+    const span = Math.pow(2, col);
+    const rowStart = 2 + index * span;
+    const rowEnd = rowStart + span;
     const played = tie.winner !== null;
     const pens = tie.penalties;
 
     return (
-        '<div class="br-tie c' + col + (index % 2 === 0 ? " odd" : " even") +
+        '<div class="br-tie c' + col + (col === total - 1 ? " last" : "") + (index % 2 === 0 ? " odd" : " even") +
         (tie.has_player ? " mine" : "") + (played ? " played" : "") + '"' +
         ' style="--col:' + (col + 1) + ";--rs:" + rowStart + ";--re:" + rowEnd + '">' +
             bracketTeamHtml(tie.home, tie.home_goals, pens ? pens[0] : null,
@@ -6205,15 +6916,18 @@ function bracketTieHtml(tie, col, index) {
 }
 
 function bracketHtml(cup) {
-    let html = '<div class="bracket">';
+    const names = cup.stage_names || CUP_STAGES;
+    const rows = Math.max(1, cup.rounds[0].length);
+    let html = '<div class="bracket" style="grid-template-columns:repeat(' + cup.rounds.length +
+        ',minmax(0,1fr));grid-template-rows:auto repeat(' + rows + ',auto)">';
 
     cup.rounds.forEach((ties, col) => {
         html +=
             '<h4 class="br-title' + (cup.status === "alive" && cup.stage === col ? " now" : "") + '"' +
-            ' style="--col:' + (col + 1) + '">' + CUP_STAGES[col] + "</h4>";
+            ' style="--col:' + (col + 1) + '">' + names[col] + "</h4>";
 
         ties.forEach((tie, index) => {
-            html += bracketTieHtml(tie, col, index);
+            html += bracketTieHtml(tie, col, index, cup.rounds.length);
         });
     });
 
@@ -6257,7 +6971,7 @@ function renderCupView() {
     const cup = G.cup;
 
     if (!cup) {
-        setHtml(box, '<p class="empty">No hay copa en juego.</p>' + confinesHtml());
+        setHtml(box, '<p class="empty">No hay copa en juego.</p>' + confinesHtml() + tournamentsHtml());
         return;
     }
 
@@ -6268,7 +6982,8 @@ function renderCupView() {
         "</div>" +
         cupInfoHtml(cup) +
         bracketHtml(cup) +
-        confinesHtml());
+        confinesHtml() +
+        tournamentsHtml());
 }
 
 
@@ -6857,7 +7572,7 @@ function offerHtml(offer, tag) {
     }
 
     return (
-        '<article class="offer rarity-' + offer.rarity + (frozen ? " frozen" : "") + '">' +
+        '<article class="offer rarity-' + offer.rarity + (frozen ? " frozen" : "") + (offer.special ? " special" : "") + '">' +
             '<button class="freeze-btn' + (frozen ? " on" : "") + '" data-action="freeze"' +
                 ' data-offer="' + offer.id + '" data-frozen="' + (frozen ? "1" : "0") + '"' +
                 ' title="' + freezeTitle + '" aria-label="' + (frozen ? "Descongelar" : "Congelar") + '"' +
@@ -6870,10 +7585,11 @@ function offerHtml(offer, tag) {
                     '<h4 class="offer-name">' + playerFlagHtml(offer.country, 16, 11) + esc(offer.name) + "</h4>" +
                     '<div class="offer-level">Nivel ' + offer.level + " · Techo: nivel " + offer.level_cap +
                         ' <span class="card-pos">' + offer.position + "</span></div>" +
-                    '<span class="rarity-tag">' + esc(offer.rarity_name) + "</span>" +
+                    '<span class="rarity-tag">' + esc(offer.rarity_name) + "</span>" + realTag(offer) +
                     (offer.age ? ' <span class="age-tag" title="' + offerAgeTitle(offer) + '">' + offer.age + " años</span>" : "") +
                     (offer.trait ? " " + traitChip(offer) : "") +
                     (tag ? ' <span class="found-tag">' + esc(tag) + "</span>" : "") +
+                    (offer.special ? ' <span class="special-tag">Especial -' + G.market.window.discount_pct + "%</span>" : "") +
                     (frozen ? ' <span class="frozen-tag">Congelado</span>' : "") +
                 "</div>" +
             "</div>" +
@@ -6886,7 +7602,9 @@ function offerHtml(offer, tag) {
             '<div class="offer-diff ' + diffClass + '">' + diffText + " vs titular más flojo</div>" +
             '<div class="offer-pay">$' + payText(offer.income_payout) + " cada " + seconds(offer.income_interval) + "</div>" +
             '<div class="offer-foot">' +
-                '<div class="offer-price">$' + offer.price + "</div>" +
+                '<div class="offer-price">' +
+                    (offer.special ? '<s class="old-price">$' + offer.list_price + "</s> " : "") +
+                    "$" + offer.price + "</div>" +
                 '<div class="offer-actions">' +
                     '<button class="btn-secondary" data-action="buy" data-offer="' + offer.id + '"' +
                         attrs + ">Al banco</button>" +
@@ -6921,6 +7639,7 @@ function bidHtml(bid) {
                     (player.age ? " · " + player.age + " años" : "") +
                     (player.is_starter ? " · titular" : " · suplente") + "</div>" +
                 (player.trait ? traitChip(player) : "") +
+                (bid.wants_out ? '<div class="dt-note decline">Quiere irse: no tiene contrato.</div>' : "") +
             "</div>" +
             '<div class="bid-offer">' +
                 '<div class="bid-amount">' + money(bid.amount) + "</div>" +
@@ -6957,15 +7676,20 @@ function renderMarket() {
     const market = G.market;
     let html = "";
 
-    for (const offer of market.offers) html += offerHtml(offer);
+    const regular = market.offers.filter(o => !o.special);
+    const specials = market.offers.filter(o => o.special);
 
-    const holes = Math.max(0, market.size - market.offers.length);
+    for (const offer of regular) html += offerHtml(offer);
+
+    const holes = Math.max(0, market.size - regular.length);
 
     for (let i = 0; i < holes; i++) {
         html += '<article class="offer sold">Fichado</article>';
     }
 
     setHtml($("market-offers"), html);
+
+    renderWindowBanner(market, specials);
 
     const found = searchOffers();
     let foundHtml = "";
@@ -6987,6 +7711,13 @@ function renderMarket() {
     $("market-bar").style.transform =
         "scaleX(" + (market.refresh_total > 0
             ? Math.min(1, Math.max(0, 1 - left / market.refresh_total)) : 1) + ")";
+
+    const reroll = $("market-reroll");
+
+    if (reroll) {
+        reroll.textContent = "Volver a ojear · " + money(market.reroll_cost);
+        reroll.disabled = G.coins < market.reroll_cost;
+    }
 
     const counter = $("freeze-count");
 
@@ -7332,7 +8063,8 @@ function youthTrainHtml(youth) {
     const cost = isMax ? youth.train_max_cost : youth.train_cost * multiplier;
     let reason = "";
 
-    if (!youth.can_train) reason = "Ya no puede mejorar en la cantera: subilo al plantel";
+    if (youth.loan) reason = "Está a préstamo: no entrena acá";
+    else if (!youth.can_train) reason = "Ya no puede mejorar en la cantera: subilo al plantel";
     else if (G.coins < youth.train_cost) reason = "Te faltan $" + (youth.train_cost - G.coins);
     else if (!isMax && G.coins < cost) reason = "Alcanza para menos de x" + multiplier;
 
@@ -7350,10 +8082,32 @@ function youthTrainHtml(youth) {
             '<div class="bar"><div class="bar-fill potential-room" style="width:' + share + '%"></div></div>' +
             '<button class="btn-secondary youth-train-btn" data-action="youth-train" data-id="' + youth.id + '"' +
                 (disabled ? " disabled" : "") + (reason ? ' title="' + reason + '"' : "") + ">" +
-                (youth.can_train ? (isMax ? "Entrenar al máx" : "Entrenar x" + multiplier) + " ($" + cost + ")" : "Sin margen") +
+                (youth.can_train ? (isMax ? "Entrenar al máx" : "Entrenar x" + multiplier) + " ($" + cost + ")" : (youth.loan ? "Está afuera" : "Sin margen")) +
             "</button>" +
         "</div>"
     );
+}
+
+function youthLoanHtml(youth) {
+    if (youth.loan) {
+        return '<div class="youth-loan away">' +
+            '<span>A préstamo en <b>' + esc(youth.loan.club) + "</b> · XP x" + youth.loan.xp_mult +
+                " · vuelve en " + matchesText(youth.loan.matches_left) + "</span>" +
+            '<button class="btn-small" data-action="youth-recall" data-id="' + youth.id + '"' +
+                (busy ? " disabled" : "") + ">Repatriar</button>" +
+        "</div>";
+    }
+
+    if (youth.age < 17) {
+        return '<div class="youth-loan"><span>Se puede prestar desde los 17.</span></div>';
+    }
+
+    return '<div class="youth-loan">' +
+        "<span>Prestalo 20 partidos: rinde el doble de XP, pero no entrena ni sube.</span>" +
+        '<button class="btn-small" data-action="youth-loan" data-id="' + youth.id + '"' +
+            (busy || !youth.can_loan ? " disabled" : "") +
+            (!youth.can_loan ? ' title="Ya hay 2 juveniles a préstamo"' : "") + ">Prestar</button>" +
+    "</div>";
 }
 
 function youthHtml(youth) {
@@ -7361,10 +8115,11 @@ function youthHtml(youth) {
     const poor = G.coins < youth.promote_cost;
     let reason = "";
 
-    if (full) reason = "El banco está lleno";
+    if (youth.loan) reason = "Está a préstamo";
+    else if (full) reason = "El banco está lleno";
     else if (poor) reason = "Te faltan $" + (youth.promote_cost - G.coins);
 
-    const disabled = busy || full || poor;
+    const disabled = busy || full || poor || !!youth.loan;
     const attrs = (disabled ? " disabled" : "") + (reason ? ' title="' + reason + '"' : "");
     const armed = youthSellArmed && youthSellArmed.id === youth.id && Date.now() < youthSellArmed.until;
 
@@ -7401,7 +8156,7 @@ function youthHtml(youth) {
                         ' <span class="card-pos">' + youth.position + "</span></div>" +
                     '<span class="rarity-tag">' + esc(youth.rarity_name) + "</span>" +
                     (youth.trait ? " " + traitChip(youth) : "") +
-                    (youth.capped ? ' <span class="ready-tag">Listo para subir</span>' : "") +
+                    (youth.loan ? ' <span class="loan-tag">A préstamo</span>' : (youth.capped ? ' <span class="ready-tag">Listo para subir</span>' : "")) +
                 "</div>" +
             "</div>" +
             '<div class="stat-chips">' +
@@ -7414,6 +8169,7 @@ function youthHtml(youth) {
             '<div class="xp-text"><span>' + xpLine + '</span> <span data-yxp-text="' + youth.id + '"></span></div>' +
             '<div class="cap-line">' + capLine + "</div>" +
             youthTrainHtml(youth) +
+            youthLoanHtml(youth) +
             '<div class="youth-actions">' +
                 '<button class="btn-secondary" data-action="youth-promote" data-id="' + youth.id + '"' +
                     attrs + ">Al banco ($" + youth.promote_cost + ")</button>" +
@@ -7421,7 +8177,7 @@ function youthHtml(youth) {
                     attrs + ">De titular</button>" +
                 '<button class="btn-ghost danger' + (armed ? " armed" : "") + '"' +
                     ' data-action="youth-sell" data-id="' + youth.id + '"' +
-                    (busy ? " disabled" : "") + ">" +
+                    (busy || youth.loan ? " disabled" : "") + ">" +
                     (armed ? "¿Seguro?" : "Vender $" + youth.sell_value) + "</button>" +
             "</div>" +
             picker +
@@ -8272,7 +9028,7 @@ function medalSvg(state) {
 function achievementCardHtml(item) {
     const state = item.complete ? "complete" : (item.claimable ? "claimable" : "locked");
     const frac = item.complete ? 1 : Math.min(1, item.value / item.target);
-    const prefix = item.key === "ahorro" ? "$" : "";
+    const prefix = item.key === "ahorro" || item.key === "bolsa" ? "$" : "";
     const shown = Math.min(item.value, item.target);
     let pips = "";
 
@@ -8747,6 +9503,197 @@ function confinesInfoHtml(cup) {
 
 
 // =========================================================
+// TORNEOS (SUPERCOPA, VERANO, MUNDIAL) Y VENTANAS DE PASES
+// =========================================================
+
+function tournamentList() {
+    return (G.tournaments && G.tournaments.enabled && G.tournaments.list) || [];
+}
+
+function tournamentName(kind) {
+    const found = tournamentList().find(t => t.kind === kind);
+    const names = {supercup: "Supercopa", summer: "Verano", worlds: "Mundial"};
+
+    return found ? found.name : (names[kind] || kind);
+}
+
+function tournamentButtonInfo(item, remaining) {
+    const cup = item.cup;
+
+    if (cup.status === "champion") {
+        return {text: item.name + " ganado", state: "finished", note: "¡Campeones del torneo!"};
+    }
+
+    if (cup.status === "eliminated") {
+        return {
+            text: item.name + " terminado",
+            state: "finished",
+            note: "Quedaste afuera en " + (cup.exit_stage_name || "el torneo").toLowerCase() + "."
+        };
+    }
+
+    if (cup.status !== "alive") return null;
+
+    if (!cup.available) {
+        return {
+            text: item.name + " · " + cup.stage_name,
+            state: "locked",
+            note: "Se habilita tras la fecha " + cup.unlock_round + " (van " + G.league.round + ")."
+        };
+    }
+
+    const next = cup.next_match;
+    const limit = item.deadline === null || item.deadline === undefined
+        ? ""
+        : " · se juega antes de la fecha " + (item.deadline + 1);
+    const note = "Si pasás: $" + (next ? next.prize : 0) + " · si perdés: $" + cup.prizes.loss + limit;
+
+    if (remaining > 0) {
+        return {
+            text: "Descansando... " + Math.ceil(remaining) + "s",
+            state: "resting",
+            progress: 1 - remaining / COOLDOWN_SECONDS,
+            note: note
+        };
+    }
+
+    return {text: playVerb() + " " + item.name + " · " + cup.stage_name, state: "ready", note: note};
+}
+
+function renderTournamentButtons(remaining) {
+    const list = tournamentList();
+
+    for (const kind of TOURNAMENT_KINDS) {
+        const button = $("tour-" + kind + "-btn");
+        const note = $("tour-" + kind + "-note");
+        const item = list.find(t => t.kind === kind);
+        const info = item && item.cup ? tournamentButtonInfo(item, remaining) : null;
+
+        button.classList.toggle("hidden", !info);
+        note.classList.toggle("hidden", !info);
+
+        if (!info) continue;
+
+        paintPlayButton(button, $("tour-" + kind + "-label"), $("tour-" + kind + "-fill"),
+            info.text, info.progress || 0, info.state);
+
+        button.classList.toggle("is-locked", info.state === "locked");
+        button.disabled = busy || info.state !== "ready";
+        button.title = info.state === "ready" ? "" : info.note;
+        note.textContent = info.note;
+    }
+}
+
+function tournamentInfoHtml(item) {
+    const cup = item.cup;
+    const prizes = cup.prizes;
+    let next = "";
+
+    if (cup.status === "alive" && cup.next_match) {
+        const match = cup.next_match;
+        const rival = match.player_is_home ? match.away : match.home;
+        const when = cup.available
+            ? "Ya se puede jugar desde la pestaña Partido."
+            : "Se habilita tras la fecha " + cup.unlock_round + ".";
+
+        next =
+            '<div class="cup-next">' +
+                "<span>Próximo: <b>" + esc(match.stage_name) + "</b> contra " +
+                    crestSvg(rival, 18, false, "cn") + " <b>" + esc(rival) + "</b> " + countryFlagHtml(rival, 14, 10) +
+                    " (fuerza " + match.rival_strength + ")</span>" +
+                "<small>" + when + "</small>" +
+            "</div>";
+    } else if (cup.status === "champion") {
+        next = '<div class="cup-next gold"><span>¡Campeones: ' + esc(cup.name) + "!</span></div>";
+    } else if (cup.champion_name) {
+        next = '<div class="cup-next"><span>Campeón: <b>' + esc(cup.champion_name) + "</b></span></div>";
+    }
+
+    const names = cup.stage_names || CUP_STAGES;
+    const wins = prizes.win.map((p, i) => names[i].toLowerCase() + " $" + p).join(" · ");
+
+    return next + '<p class="cup-prizes">Premios por pasar: ' + wins + " · si perdés $" + prizes.loss + ".</p>";
+}
+
+function tournamentsHtml() {
+    let html = "";
+
+    for (const item of tournamentList()) {
+        if (item.cup) {
+            html +=
+                '<div class="cup-head status-' + item.cup.status + ' confines-head tournament-head">' +
+                    '<h3 class="cup-name">' + esc(item.cup.name) + "</h3>" +
+                    '<span class="cup-status">' + cupStatusText(item.cup) + "</span>" +
+                "</div>" +
+                tournamentInfoHtml(item) +
+                bracketHtml(item.cup);
+            continue;
+        }
+
+        let when;
+
+        if (item.next_season) {
+            when = "Próxima edición: temporada " + item.next_season +
+                (item.eligible ? "." : ", si para entonces estás en las dos primeras categorías o tenés un título de los Confines.");
+        } else if (!item.eligible) {
+            when = item.kind === "supercup"
+                ? "Se juega si salís campeón de liga o de copa: esta temporada no te toca."
+                : "Esta temporada no te toca.";
+        } else {
+            when = "Todavía no empezó.";
+        }
+
+        html +=
+            '<div class="confines-card tournament-card">' +
+                "<h3>" + esc(item.name) + (item.titles ? " · " + item.titles + (item.titles === 1 ? " título" : " títulos") : "") + "</h3>" +
+                "<p>" + esc(when) + "</p>" +
+                "<small>" + esc(item.info) + "</small>" +
+            "</div>";
+    }
+
+    return html;
+}
+
+function renderWindowBanner(market, specials) {
+    const banner = $("window-banner");
+    const grid = $("market-window");
+    const win = market.window;
+
+    if (!win || !win.enabled) {
+        banner.classList.add("hidden");
+        grid.classList.add("hidden");
+        return;
+    }
+
+    banner.classList.remove("hidden");
+    banner.classList.toggle("open", win.open);
+
+    if (win.open) {
+        banner.innerHTML =
+            "<b>Ventana de pases " + esc(win.label || "") + " abierta</b>" +
+            "<span>Ofertas especiales con " + win.discount_pct + "% de descuento. " +
+            "Se cierran en " + matchesText(win.matches_left) + ".</span>";
+    } else if (win.next) {
+        banner.innerHTML =
+            "<b>Próxima ventana de pases " + esc(win.next.name) + "</b>" +
+            "<span>" + (win.next.now
+                ? "Se abre con el próximo partido."
+                : "Se abre tras la fecha " + win.next.round + ".") +
+            " Trae ofertas especiales con " + win.discount_pct + "% de descuento.</span>";
+    } else {
+        banner.classList.add("hidden");
+    }
+
+    let html = "";
+
+    for (const offer of specials) html += offerHtml(offer);
+
+    grid.classList.toggle("hidden", !specials.length);
+    setHtml(grid, html);
+}
+
+
+// =========================================================
 // ACCIONES
 // =========================================================
 
@@ -8840,6 +9787,8 @@ async function handleAction(button) {
         renderSquad();
     } else if (action === "motivate") {
         post("api/player/motivate", {player_id: id});
+    } else if (action === "heal") {
+        post("api/player/heal", {player_id: id});
     } else if (action === "special-train") {
         post("api/player/special-training", {player_id: id});
     } else if (action === "train") {
@@ -8918,6 +9867,9 @@ async function handleAction(button) {
     } else if (action === "search") {
         marketPick = null;
         post("api/market/search", {position: searchPos});
+    } else if (action === "market-reroll") {
+        marketPick = null;
+        post("api/market/reroll", {});
     } else if (action === "freeze") {
         const offerId = parseInt(button.dataset.offer, 10);
         marketPick = null;
@@ -8949,6 +9901,14 @@ async function handleAction(button) {
         });
     } else if (action === "youth-sell") {
         doYouthSell(id);
+    } else if (action === "youth-loan") {
+        post("api/academy/loan", {youth_id: id, action: "loan"});
+    } else if (action === "youth-recall") {
+        post("api/academy/loan", {youth_id: id, action: "recall"});
+    } else if (action === "renew") {
+        post("api/squad/renew", {player_id: id});
+    } else if (action === "renew-all") {
+        post("api/squad/renew", {all: true});
     } else if (action === "best-xi") {
         post("api/lineup/best", {});
     } else if (action === "captain") {
@@ -9040,7 +10000,7 @@ document.querySelectorAll(".mult-btn").forEach(button => {
     });
 });
 
-document.querySelectorAll(".switch-btn").forEach(button => {
+document.querySelectorAll(".switch-btn[data-view]").forEach(button => {
     button.addEventListener("click", () => {
         view = button.dataset.view;
         storeSet("potrero-view", view);
@@ -9153,6 +10113,19 @@ $("cup-btn").addEventListener("click", () => playMatch("api/cup"));
 
 $("confines-btn").addEventListener("click", () => playMatch("api/confines"));
 
+for (const kind of TOURNAMENT_KINDS) {
+    $("tour-" + kind + "-btn").addEventListener("click", () => playMatch("api/tournament", {kind: kind}));
+}
+
+$("halftime-check").addEventListener("change", event => {
+    setHalftimeSetting(event.target.checked);
+});
+
+for (const host of [$("pending-panel"), $("vw-pause")]) {
+    host.addEventListener("click", pauseClick);
+    host.addEventListener("change", pauseChange);
+}
+
 $("match-mode").addEventListener("click", event => {
     const button = event.target.closest("[data-mode]");
     if (button) setMatchMode(button.dataset.mode);
@@ -9163,7 +10136,7 @@ $("viewer-modal").addEventListener("click", event => {
     if (!button) return;
 
     if (button.dataset.vw === "speed") setViewerSpeed(parseInt(button.dataset.speed, 10));
-    else if (button.dataset.vw === "skip") viewerFinish();
+    else if (button.dataset.vw === "skip") viewerSkip();
     else if (button.dataset.vw === "replay") viewerReplayStart();
     else if (button.dataset.vw === "close") closeViewer(true);
 });
@@ -9174,7 +10147,7 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     event.stopImmediatePropagation();
 
-    if (viewer.ended) closeViewer(true); else viewerFinish();
+    if (viewer.ended) closeViewer(true); else if (viewer.stage === "play" || viewer.stage === "pens") viewerSkip();
 }, true);
 
 $("event-later").addEventListener("click", () => {

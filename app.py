@@ -16,7 +16,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from game import (
     Game, FACILITIES, REGIONS, POSITIONS, FORMATIONS, STYLES,
-    ACHIEVEMENT_KEYS, GLORY_SPEC, OBJ_COUNT, DIVISION_NAMES, COUNTRIES
+    ACHIEVEMENT_KEYS, GLORY_SPEC, OBJ_COUNT, DIVISION_NAMES, COUNTRIES,
+    TOURNAMENTS
 )
 
 
@@ -692,8 +693,9 @@ def action_response(success, status=200, extra=None):
     return jsonify(body), status
 
 
-def play_response(method):
-    """Juega un partido (play_round, play_cup o play_confines). Con
+def play_response(method, *args):
+    """Juega un partido (play_round, play_cup, play_confines o
+    play_tournament, que recibe el torneo). Con
     {"watch": true} suma la línea de tiempo para mirarlo (el resultado
     ya está jugado y guardado)."""
 
@@ -701,22 +703,81 @@ def play_response(method):
 
     data = request.get_json(silent=True)
     watch = isinstance(data, dict) and data.get("watch") is True
+    halftime = watch and data.get("halftime") is True
 
     before = current.last_match
     lineup = current.watch_lineup() if watch else None
 
-    success = getattr(current, method)(now())
+    flags = {}
+
+    if watch:
+        flags["watch"] = True
+
+    if halftime:
+        flags["halftime"] = True
+
+    success = getattr(current, method)(*args, now(), **flags)
 
     save_game()
 
-    timeline = None
-
-    if watch and success and current.last_match is not before:
-        timeline = current.match_timeline(lineup)
-
     return action_response(
-        success, extra={"timeline": timeline} if timeline else None
+        success, extra=match_extra(current, before, lineup, watch, success)
     )
+
+
+def match_extra(current, before, lineup, watch, success):
+    """Lo que acompaña a un partido que se mira: la línea de tiempo (del
+    primer tiempo o de los 90 si quedó en pausa, o la del partido
+    terminado)."""
+
+    if not watch or not success:
+        return None
+
+    if current.pending_match is not None:
+
+        timeline = current.pending_timeline()
+
+        return {"timeline": timeline, "paused": True}
+
+    if current.last_match is not before:
+
+        timeline = current.match_timeline(
+            lineup or getattr(current, "played_lineup", None)
+        )
+
+        return {"timeline": timeline} if timeline else None
+
+    return None
+
+
+PENDING_OPEN = (
+    "/api/match/resume", "/api/match/penalty", "/api/auth/",
+    "/api/slots", "/api/share/", "/api/restart", "/api/offline-ok"
+)
+
+
+@app.before_request
+def guard_pending_match():
+    """Con un partido en pausa (entretiempo o penales) solo se puede
+    seguirlo: lo demás espera."""
+
+    if (
+        request.method != "POST"
+        or not request.path.startswith("/api/")
+        or request.path.startswith(PENDING_OPEN)
+    ):
+        return None
+
+    with lock:
+
+        paused = current_game().pending_match is not None
+
+    if paused:
+        return error_response(
+            "Hay un partido en pausa: seguilo antes de hacer otra cosa."
+        )
+
+    return None
 
 
 def read_int(data, key):
@@ -1030,6 +1091,20 @@ def market_search():
         return action_response(success)
 
 
+@app.route("/api/market/reroll", methods=["POST"])
+def market_reroll():
+
+    with lock:
+
+        current = current_game()
+
+        success = current.reroll_market()
+
+        save_game()
+
+        return action_response(success)
+
+
 @app.route("/api/market/search/clear", methods=["POST"])
 def market_search_clear():
 
@@ -1302,6 +1377,32 @@ def player_motivate():
         return action_response(success)
 
 
+@app.route("/api/player/heal", methods=["POST"])
+def player_heal():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        player_id = read_int(data, "player_id")
+
+        if player_id is None:
+
+            return error_response("Jugador inválido.")
+
+        success = current.heal_player(player_id)
+
+        save_game()
+
+        return action_response(success)
+
+
 @app.route("/api/player/special-training", methods=["POST"])
 def player_special_training():
 
@@ -1486,6 +1587,87 @@ def squad_captain():
         return action_response(success)
 
 
+@app.route("/api/squad/renew", methods=["POST"])
+def squad_renew():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        # Con "all" se renuevan los que se puedan, de más a menos valiosos
+        if data.get("all") is True:
+
+            success = current.renew_expiring() > 0
+
+            if not success:
+                current.add_message("No había contratos para renovar.")
+
+            save_game()
+
+            return action_response(success)
+
+        player_id = read_int(data, "player_id")
+
+        if player_id is None:
+
+            return error_response("Jugador inválido.")
+
+        if current.find_player(player_id) is None:
+
+            return error_response("Ese jugador no existe.")
+
+        success = current.renew_contract(player_id)
+
+        save_game()
+
+        return action_response(success)
+
+
+@app.route("/api/academy/loan", methods=["POST"])
+def academy_loan():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        youth_id = read_int(data, "youth_id")
+
+        if youth_id is None:
+
+            return error_response("Juvenil inválido.")
+
+        if current.find_youth(youth_id) is None:
+
+            return error_response("Ese juvenil no está en la cantera.")
+
+        action = data.get("action", "loan")
+
+        if action not in ("loan", "recall"):
+
+            return error_response("Acción inválida.")
+
+        if action == "loan":
+            success = current.loan_youth(youth_id)
+        else:
+            success = current.recall_youth(youth_id)
+
+        save_game()
+
+        return action_response(success)
+
+
 @app.route("/api/hall/coach", methods=["POST"])
 def hall_coach():
 
@@ -1651,6 +1833,130 @@ def match():
 
 
 # ==========================================================
+# SEGUIR UN PARTIDO EN PAUSA (ENTRETIEMPO Y PENALES)
+# ==========================================================
+
+@app.route("/api/match/resume", methods=["POST"])
+def match_resume():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if data is None:
+            data = {}
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        style = data.get("style")
+        formation = data.get("formation")
+
+        if style is not None and (
+            not isinstance(style, str) or style not in STYLES
+        ):
+
+            return error_response("Estilo inválido.")
+
+        if formation is not None and (
+            not isinstance(formation, str) or formation not in FORMATIONS
+        ):
+
+            return error_response("Formación inválida.")
+
+        raw = data.get("subs", [])
+
+        if not isinstance(raw, list) or len(raw) > 3:
+
+            return error_response("Hasta 3 cambios.")
+
+        subs = []
+
+        for item in raw:
+
+            if not isinstance(item, dict):
+
+                return error_response("Cambio inválido.")
+
+            out_id = read_int(item, "out")
+            in_id = read_int(item, "in")
+
+            if out_id is None or in_id is None:
+
+                return error_response("Cambio inválido.")
+
+            subs.append((out_id, in_id))
+
+        before = current.last_match
+
+        success = current.resume_match(now(), style, formation, subs)
+
+        save_game()
+
+        return action_response(
+            success,
+            extra=match_extra(current, before, None, True, success)
+        )
+
+
+@app.route("/api/match/penalty", methods=["POST"])
+def match_penalty():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return error_response("No se recibieron datos.")
+
+        shot = data.get("shot")
+        dive = data.get("dive")
+
+        if shot not in ("L", "C", "R") or dive not in ("L", "C", "R"):
+
+            return error_response("Elegí hacia dónde patear y tirarte.")
+
+        before = current.last_match
+
+        success = current.take_penalty(now(), shot, dive)
+
+        save_game()
+
+        return action_response(
+            success,
+            extra=match_extra(current, before, None, True, success)
+        )
+
+
+@app.route("/api/settings/halftime", methods=["POST"])
+def settings_halftime():
+
+    with lock:
+
+        current = current_game()
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict) or not isinstance(
+            data.get("enabled"), bool
+        ):
+
+            return error_response("No se recibieron datos.")
+
+        success = current.set_halftime_decide(data["enabled"])
+
+        save_game()
+
+        return action_response(success)
+
+
+# ==========================================================
 # JUGAR COPA
 # ==========================================================
 
@@ -1694,6 +2000,24 @@ def confines():
     with lock:
 
         return play_response("play_confines")
+
+
+# ==========================================================
+# JUGAR UN TORNEO (SUPERCOPA, VERANO, MUNDIAL)
+# ==========================================================
+
+@app.route("/api/tournament", methods=["POST"])
+def tournament():
+
+    with lock:
+
+        data = request.get_json(silent=True)
+        kind = data.get("kind") if isinstance(data, dict) else None
+
+        if not isinstance(kind, str) or kind not in TOURNAMENTS:
+            return error_response("Torneo inválido.")
+
+        return play_response("play_tournament", kind)
 
 
 # ==========================================================
